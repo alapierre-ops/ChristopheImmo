@@ -10,6 +10,7 @@ Astro marketing site for furnished rentals (listings, detail pages, galleries, L
 - **Swiper** — image galleries
 - **Leaflet** — map
 - **PostHog** — analytics (optional via env)
+- **Netlify** — hosting, plus one function for the admin API
 - Property data in `src/data/properties.json`
 
 ## Project structure
@@ -22,6 +23,8 @@ Astro marketing site for furnished rentals (listings, detail pages, galleries, L
 │   ├── data/properties.json
 │   ├── layouts/
 │   ├── pages/
+│   │   ├── admin/          # listing editor
+│   │   ├── api/admin/      # its API (Netlify function)
 │   │   ├── index.astro
 │   │   ├── bien/[id].astro
 │   │   └── 404.astro
@@ -38,23 +41,22 @@ npm run build
 npm run preview
 ```
 
-## Adding a property
+## Editing listings: `/admin`
 
-Edit `src/data/properties.json` and put images under `public/images/`:
+Password-protected page to add, edit, reorder and delete listings, manage their photos and place the map zone.
 
-```json
-{
-  "id": "4",
-  "title": "Titre de la propriété",
-  "address": "Adresse complète",
-  "price": 900,
-  "surface": 50,
-  "rooms": 2,
-  "description": "Description détaillée",
-  "images": ["/images/property-4-1.jpg"],
-  "features": ["Caractéristique 1", "Caractéristique 2"]
-}
-```
+- **Locally**, saving writes straight to `src/data/properties.json` and `public/images/`. Nothing is pushed.
+- **In production**, each save is one commit on `main` through the GitHub API, and Netlify rebuilds the site (1–2 minutes). Run `git pull` before editing the data by hand.
+- Photos are resized in the browser (2400 px max, JPEG, metadata removed) before upload.
+
+Environment variables (Netlify → Site configuration → Environment variables; locally in `.env`, see `.env.example`):
+
+| Variable | Use |
+| --- | --- |
+| `ADMIN_PASSWORD` | Admin password. At least 12 characters in production, or the admin stays closed. |
+| `GITHUB_TOKEN` | Production only. Fine-grained token limited to this repository, with **Contents: read and write**. |
+
+The listings can still be edited by hand in `src/data/properties.json`, with photos in `public/images/<imagesFolder>/`.
 
 ## Analytics (PostHog)
 

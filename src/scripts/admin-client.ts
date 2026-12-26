@@ -1,682 +1,602 @@
 import type { PropertyJson } from '../utils/properties';
+import { applyImageOrder, toImagePaths } from '../utils/property-images';
+import { findPropertyProblem } from '../utils/property-validation';
+import { preparePhoto } from './admin-image';
+import { createZoneMap, DEFAULT_RADIUS } from './admin-map';
 
-type AdminState = {
+type Snapshot = {
 	properties: PropertyJson[];
-	selectedId: string | null;
-	dirty: boolean;
+	revision: string;
+	images: Record<string, string[]>;
 };
+type NewPhoto = { folder: string; filename: string; blob: string; preview: string };
+type StatusType = 'error' | 'success' | 'info';
 
-const state: AdminState = {
-	properties: [],
-	selectedId: null,
-	dirty: false,
-};
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const loginView = document.getElementById('admin-login')!;
-const appView = document.getElementById('admin-app')!;
-const loginForm = document.getElementById('login-form') as HTMLFormElement;
-const loginError = document.getElementById('login-error')!;
-const propertyList = document.getElementById('property-list')!;
-const propertyForm = document.getElementById('property-form') as HTMLFormElement;
-const editorTitle = document.getElementById('editor-title')!;
-const statusEl = document.getElementById('admin-status')!;
-const saveBtn = document.getElementById('save-btn') as HTMLButtonElement;
-const logoutBtn = document.getElementById('logout-btn')!;
-const addPropertyBtn = document.getElementById('add-property-btn')!;
-const deletePropertyBtn = document.getElementById('delete-property-btn')!;
-const backLink = document.getElementById('back-link')!;
-const imageGallery = document.getElementById('image-gallery')!;
-const imagesFolderHint = document.getElementById('images-folder-hint')!;
-const imagesStatus = document.getElementById('images-status')!;
-const imageUploadInput = document.getElementById('image-upload-input') as HTMLInputElement;
-const imagesFolderInput = document.getElementById('imagesFolder') as HTMLInputElement;
+const form = $<HTMLFormElement>('property-form');
+const saveBtn = $<HTMLButtonElement>('save-btn');
+const resetBtn = $<HTMLButtonElement>('reset-btn');
+const uploadInput = $<HTMLInputElement>('image-upload');
+const radiusInput = $<HTMLInputElement>('radius');
+const gallery = $('image-gallery');
+const useImageCdn = $('admin').dataset.imageCdn === 'true';
 
-type GalleryImage = { filename: string; url: string };
+/** Dernière version enregistrée ; `null` tant que rien n'est chargé. */
+let saved: Snapshot | null = null;
+let properties: PropertyJson[] = [];
+let selectedId: string | null = null;
+/** Photos envoyées au serveur mais pas encore rattachées au site, par chemin. */
+const newPhotos = new Map<string, NewPhoto>();
+/** Aperçus gardés après l'enregistrement, le temps que le site se reconstruise. */
+const previews = new Map<string, string>();
+/** Photos retirées, par chemin. */
+const deletedPhotos = new Map<string, { folder: string; filename: string }>();
+let busy = false;
+let draggedPhoto: string | null = null;
+let map: ReturnType<typeof createZoneMap> | null = null;
 
-type ImageGalleryState = {
-	folder: string;
-	order: string[];
-	images: GalleryImage[];
-};
+const photoKey = (folder: string, filename: string) => `${folder}/${filename}`;
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+const selected = () => properties.find((p) => p.id === selectedId);
 
-let imageState: ImageGalleryState | null = null;
-let draggedFilename: string | null = null;
-let imagesBusy = false;
+// --- Serveur ---
 
-function showStatus(message: string, type: 'error' | 'success' | 'info' = 'info') {
-	statusEl.textContent = message;
-	statusEl.className = `admin-status admin-status--${type}`;
-	statusEl.classList.remove('admin-hidden');
-}
+class SessionExpired extends Error {}
 
-function clearStatus() {
-	statusEl.classList.add('admin-hidden');
-	statusEl.textContent = '';
-}
-
-function setImagesStatus(message: string, isError = false) {
-	imagesStatus.textContent = message;
-	imagesStatus.className = `admin-images-status${isError ? ' admin-status--error' : ''}`;
-	imagesStatus.classList.remove('admin-hidden');
-}
-
-function clearImagesStatus() {
-	imagesStatus.classList.add('admin-hidden');
-	imagesStatus.textContent = '';
-}
-
-function syncPropertyImageOrder(order: string[]) {
-	if (!state.selectedId) return;
-	const index = state.properties.findIndex((p) => p.id === state.selectedId);
-	if (index === -1) return;
-	state.properties[index] = {
-		...state.properties[index],
-		imageOrder: order.length ? order : undefined,
-	};
-}
-
-function renderImageGallery() {
-	imageGallery.innerHTML = '';
-	const folder = getFieldValue('imagesFolder').trim();
-
-	if (!state.selectedId || !folder) {
-		imageGallery.classList.add('is-empty');
-		imagesFolderHint.textContent = 'Définissez un dossier images pour gérer les photos.';
-		return;
-	}
-
-	imagesFolderHint.textContent = `Dossier : public/images/${folder}/`;
-
-	if (!imageState?.images.length) {
-		imageGallery.classList.add('is-empty');
-		return;
-	}
-
-	imageGallery.classList.remove('is-empty');
-
-	for (const [index, image] of imageState.images.entries()) {
-		const card = document.createElement('article');
-		card.className = 'admin-image-card';
-		card.draggable = !imagesBusy;
-		card.dataset.filename = image.filename;
-		card.innerHTML = `
-			<span class="admin-image-card__badge">${index === 0 ? 'Couverture' : `#${index + 1}`}</span>
-			<button type="button" class="admin-image-card__delete" aria-label="Supprimer ${escapeHtml(image.filename)}">×</button>
-			<img class="admin-image-card__preview" src="${escapeHtml(image.url)}" alt="${escapeHtml(image.filename)}" loading="lazy" />
-			<div class="admin-image-card__meta">${escapeHtml(image.filename)}</div>
-		`;
-
-		card.addEventListener('dragstart', (event) => {
-			draggedFilename = image.filename;
-			card.classList.add('is-dragging');
-			event.dataTransfer?.setData('text/plain', image.filename);
-			event.dataTransfer!.effectAllowed = 'move';
-		});
-
-		card.addEventListener('dragend', () => {
-			draggedFilename = null;
-			card.classList.remove('is-dragging');
-			imageGallery.querySelectorAll('.is-drop-target').forEach((el) => {
-				el.classList.remove('is-drop-target');
-			});
-		});
-
-		card.addEventListener('dragover', (event) => {
-			event.preventDefault();
-			if (!draggedFilename || draggedFilename === image.filename) return;
-			card.classList.add('is-drop-target');
-		});
-
-		card.addEventListener('dragleave', () => {
-			card.classList.remove('is-drop-target');
-		});
-
-		card.addEventListener('drop', async (event) => {
-			event.preventDefault();
-			card.classList.remove('is-drop-target');
-			if (!draggedFilename || !imageState || draggedFilename === image.filename) return;
-			const fromIndex = imageState.order.indexOf(draggedFilename);
-			const toIndex = imageState.order.indexOf(image.filename);
-			if (fromIndex === -1 || toIndex === -1) return;
-
-			const nextOrder = [...imageState.order];
-			nextOrder.splice(fromIndex, 1);
-			nextOrder.splice(toIndex, 0, draggedFilename);
-			await saveImageOrder(nextOrder);
-		});
-
-		card.querySelector('.admin-image-card__delete')?.addEventListener('click', async () => {
-			if (!window.confirm(`Supprimer ${image.filename} ?`)) return;
-			await deleteImage(image.filename);
-		});
-
-		imageGallery.appendChild(card);
-	}
-}
-
-async function loadImages() {
-	clearImagesStatus();
-	imageState = null;
-	renderImageGallery();
-
-	const propertyId = state.selectedId;
-	const folder = getFieldValue('imagesFolder').trim();
-	if (!propertyId || !folder) return;
-
-	try {
-		const res = await fetch(`/api/admin/images?propertyId=${encodeURIComponent(propertyId)}`);
-		const data = (await res.json()) as ImageGalleryState & { error?: string };
-		if (!res.ok) {
-			setImagesStatus(data.error ?? 'Impossible de charger les images.', true);
-			return;
-		}
-		imageState = {
-			folder: data.folder,
-			order: data.order,
-			images: data.images,
-		};
-		syncPropertyImageOrder(data.order);
-		renderImageGallery();
-	} catch {
-		setImagesStatus('Erreur réseau lors du chargement des images.', true);
-	}
-}
-
-async function saveImageOrder(order: string[]) {
-	if (!state.selectedId || imagesBusy) return;
-	imagesBusy = true;
-	renderImageGallery();
-
-	try {
-		const res = await fetch('/api/admin/images', {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ propertyId: state.selectedId, order }),
-		});
-		const data = (await res.json()) as ImageGalleryState & { error?: string };
-		if (!res.ok) {
-			setImagesStatus(data.error ?? 'Erreur lors du réordonnancement.', true);
-			return;
-		}
-		imageState = {
-			folder: data.folder,
-			order: data.order,
-			images: data.images,
-		};
-		syncPropertyImageOrder(data.order);
-		setImagesStatus('Ordre des photos enregistré.');
-		renderImageGallery();
-	} catch {
-		setImagesStatus('Erreur réseau lors du réordonnancement.', true);
-	} finally {
-		imagesBusy = false;
-		renderImageGallery();
-	}
-}
-
-async function uploadImages(files: FileList | File[]) {
-	if (!state.selectedId || imagesBusy) return;
-	const list = Array.from(files).filter((file) => file.size > 0);
-	if (!list.length) return;
-
-	imagesBusy = true;
-	setImagesStatus(`Envoi de ${list.length} photo(s)…`);
-	renderImageGallery();
-
-	const form = new FormData();
-	form.append('propertyId', state.selectedId);
-	for (const file of list) {
-		form.append('files', file, file.name);
-	}
-
-	try {
-		const res = await fetch('/api/admin/images', { method: 'POST', body: form });
-		const data = (await res.json()) as ImageGalleryState & { error?: string; uploaded?: string[] };
-		if (!res.ok) {
-			setImagesStatus(data.error ?? 'Erreur lors de l’upload.', true);
-			return;
-		}
-		imageState = {
-			folder: data.folder,
-			order: data.order,
-			images: data.images,
-		};
-		syncPropertyImageOrder(data.order);
-		setImagesStatus(`${data.uploaded?.length ?? list.length} photo(s) ajoutée(s).`);
-		renderImageGallery();
-	} catch {
-		setImagesStatus('Erreur réseau lors de l’upload.', true);
-	} finally {
-		imagesBusy = false;
-		imageUploadInput.value = '';
-		renderImageGallery();
-	}
-}
-
-async function deleteImage(filename: string) {
-	if (!state.selectedId || imagesBusy) return;
-	imagesBusy = true;
-	setImagesStatus(`Suppression de ${filename}…`);
-	renderImageGallery();
-
-	try {
-		const res = await fetch('/api/admin/images', {
-			method: 'DELETE',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ propertyId: state.selectedId, filename }),
-		});
-		const data = (await res.json()) as ImageGalleryState & { error?: string };
-		if (!res.ok) {
-			setImagesStatus(data.error ?? 'Erreur lors de la suppression.', true);
-			return;
-		}
-		imageState = {
-			folder: data.folder,
-			order: data.order,
-			images: data.images,
-		};
-		syncPropertyImageOrder(data.order);
-		setImagesStatus('Photo supprimée.');
-		renderImageGallery();
-	} catch {
-		setImagesStatus('Erreur réseau lors de la suppression.', true);
-	} finally {
-		imagesBusy = false;
-		renderImageGallery();
-	}
-}
-
-function setView(authenticated: boolean) {
-	loginView.classList.toggle('admin-hidden', authenticated);
-	appView.classList.toggle('admin-hidden', !authenticated);
-}
-
-function normalizeLongDescription(value: unknown): string[] {
-	if (Array.isArray(value)) {
-		return value.map((p) => String(p).trim()).filter(Boolean);
-	}
-	if (typeof value === 'string' && value.trim()) {
-		return value.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-	}
-	return [];
-}
-
-function getSelectedProperty(): PropertyJson | undefined {
-	return state.properties.find((p) => p.id === state.selectedId);
-}
-
-function renderPropertyList() {
-	propertyList.innerHTML = '';
-	for (const property of state.properties) {
-		const btn = document.createElement('button');
-		btn.type = 'button';
-		btn.className = `admin-property-item${property.id === state.selectedId ? ' is-active' : ''}`;
-		btn.dataset.id = property.id;
-
-		const available = property.available !== false;
-		btn.innerHTML = `
-			<span class="admin-property-item__title">${escapeHtml(property.title || 'Sans titre')}</span>
-			<span class="admin-property-item__meta">#${escapeHtml(property.id)} · ${property.price} €/mois</span>
-			<span class="admin-badge ${available ? 'admin-badge--available' : 'admin-badge--unavailable'}">
-				${available ? 'Disponible' : 'Indisponible'}
-			</span>
-		`;
-		btn.addEventListener('click', () => selectProperty(property.id));
-		propertyList.appendChild(btn);
-	}
-}
-
-function escapeHtml(text: string): string {
-	return text
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
-}
-
-function setFieldValue(name: string, value: string | number | boolean | undefined) {
-	const field = propertyForm.elements.namedItem(name);
-	if (!field) return;
-	if (field instanceof HTMLInputElement) {
-		if (field.type === 'checkbox') {
-			field.checked = Boolean(value);
-		} else {
-			field.value = value === undefined || value === null ? '' : String(value);
-		}
-	} else if (field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) {
-		field.value = value === undefined || value === null ? '' : String(value);
-	}
-}
-
-function getFieldValue(name: string): string {
-	const field = propertyForm.elements.namedItem(name);
-	if (!field) return '';
-	if (field instanceof HTMLInputElement && field.type === 'checkbox') {
-		return field.checked ? 'true' : 'false';
-	}
-	if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement) {
-		return field.value;
-	}
-	return '';
-}
-
-function renderParagraphs(paragraphs: string[]) {
-	const container = document.getElementById('long-description-paragraphs')!;
-	container.innerHTML = '';
-	if (paragraphs.length === 0) paragraphs = [''];
-
-	for (const [index, paragraph] of paragraphs.entries()) {
-		const row = document.createElement('div');
-		row.className = 'admin-paragraph-row';
-		row.innerHTML = `
-			<textarea class="long-desc-paragraph" rows="4" placeholder="Paragraphe ${index + 1}">${escapeHtml(paragraph)}</textarea>
-			<button type="button" class="admin-btn admin-btn--danger remove-paragraph-btn">Suppr.</button>
-		`;
-		row.querySelector('.remove-paragraph-btn')?.addEventListener('click', () => {
-			row.remove();
-			markDirty();
-		});
-		row.querySelector('textarea')?.addEventListener('input', markDirty);
-		container.appendChild(row);
-	}
-}
-
-function readParagraphs(): string[] {
-	return Array.from(propertyForm.querySelectorAll<HTMLTextAreaElement>('.long-desc-paragraph'))
-		.map((el) => el.value.trim())
-		.filter(Boolean);
-}
-
-function readFeatures(): string[] {
-	return getFieldValue('features')
-		.split('\n')
-		.map((line) => line.trim())
-		.filter(Boolean);
-}
-
-function fillForm(property: PropertyJson) {
-	editorTitle.textContent = `Édition — ${property.title}`;
-	setFieldValue('id', property.id);
-	setFieldValue('title', property.title);
-	setFieldValue('address', property.address);
-	setFieldValue('price', property.price);
-	setFieldValue('surface', property.surface);
-	setFieldValue('rooms', property.rooms);
-	setFieldValue('shortDescription', property.shortDescription ?? '');
-	setFieldValue('imagesFolder', property.imagesFolder ?? '');
-	setFieldValue('features', (property.features ?? []).join('\n'));
-	setFieldValue('priceNote', property.priceNote ?? '');
-	setFieldValue('leaseType', property.leaseType ?? '');
-	setFieldValue('leasePeriod', property.leasePeriod ?? '');
-	setFieldValue('floor', property.floor ?? '');
-	setFieldValue('parking', property.parking ?? '');
-	setFieldValue('available', property.available !== false);
-	setFieldValue('isColocation', Boolean(property.isColocation));
-	setFieldValue('colocationPrice', property.colocationPrice ?? '');
-	setFieldValue('colocationDetails', property.colocationDetails ?? '');
-	setFieldValue('charge_edf', property.additionalCharges?.edf ?? '');
-	setFieldValue('charge_gdf', property.additionalCharges?.gdf ?? '');
-	setFieldValue('charge_internet', property.additionalCharges?.internet ?? '');
-	setFieldValue('charge_deposit', property.additionalCharges?.deposit ?? '');
-	setFieldValue('coord_lat', property.coordinates?.lat ?? '');
-	setFieldValue('coord_lng', property.coordinates?.lng ?? '');
-	setFieldValue('coord_radius', property.coordinates?.radiusMeters ?? '');
-	renderParagraphs(normalizeLongDescription(property.longDescription));
-	void loadImages();
-}
-
-function readFormIntoProperty(): PropertyJson {
-	const lat = getFieldValue('coord_lat');
-	const lng = getFieldValue('coord_lng');
-	const radius = getFieldValue('coord_radius');
-
-	const additionalCharges: PropertyJson['additionalCharges'] = {};
-	const edf = getFieldValue('charge_edf').trim();
-	const gdf = getFieldValue('charge_gdf').trim();
-	const internet = getFieldValue('charge_internet').trim();
-	const deposit = getFieldValue('charge_deposit').trim();
-	if (edf) additionalCharges.edf = edf;
-	if (gdf) additionalCharges.gdf = gdf;
-	if (internet) additionalCharges.internet = internet;
-	if (deposit) additionalCharges.deposit = deposit;
-
-	const existing = getSelectedProperty();
-
-	const property: PropertyJson = {
-		id: getFieldValue('id').trim(),
-		title: getFieldValue('title').trim(),
-		address: getFieldValue('address').trim(),
-		price: Number(getFieldValue('price')),
-		surface: Number(getFieldValue('surface')),
-		rooms: Number(getFieldValue('rooms')),
-		shortDescription: getFieldValue('shortDescription').trim() || undefined,
-		longDescription: readParagraphs(),
-		imagesFolder: getFieldValue('imagesFolder').trim() || undefined,
-		features: readFeatures(),
-		priceNote: getFieldValue('priceNote').trim() || undefined,
-		leaseType: getFieldValue('leaseType').trim() || undefined,
-		leasePeriod: getFieldValue('leasePeriod').trim() || undefined,
-		floor: getFieldValue('floor').trim() || undefined,
-		parking: getFieldValue('parking').trim() || undefined,
-		isColocation: getFieldValue('isColocation') === 'true' || undefined,
-		colocationPrice: getFieldValue('colocationPrice').trim() || undefined,
-		colocationDetails: getFieldValue('colocationDetails').trim() || undefined,
-		additionalCharges: Object.keys(additionalCharges).length ? additionalCharges : undefined,
-	};
-
-	if (getFieldValue('available') !== 'true') {
-		property.available = false;
-	}
-
-	if (lat && lng) {
-		property.coordinates = {
-			lat: Number(lat),
-			lng: Number(lng),
-			...(radius ? { radiusMeters: Number(radius) } : {}),
-		};
-	}
-
-	if (existing?.imageOrder?.length) {
-		property.imageOrder = existing.imageOrder;
-	}
-
-	return property;
-}
-
-function markDirty() {
-	state.dirty = true;
-	saveBtn.disabled = false;
-}
-
-function persistCurrentFormToState() {
-	if (!state.selectedId) return;
-	const index = state.properties.findIndex((p) => p.id === state.selectedId);
-	if (index === -1) return;
-	const updated = readFormIntoProperty();
-	const newId = updated.id;
-	state.properties[index] = updated;
-	if (newId !== state.selectedId) {
-		state.selectedId = newId;
-	}
-}
-
-function selectProperty(id: string) {
-	if (state.dirty && state.selectedId) {
-		persistCurrentFormToState();
-	}
-	state.selectedId = id;
-	state.dirty = false;
-	saveBtn.disabled = true;
-	const property = getSelectedProperty();
-	if (property) fillForm(property);
-	renderPropertyList();
-	clearStatus();
-}
-
-async function loadProperties() {
-	const res = await fetch('/api/admin/properties');
-	if (!res.ok) throw new Error('Impossible de charger les propriétés.');
-	const data = (await res.json()) as { properties: PropertyJson[] };
-	state.properties = data.properties;
-	state.selectedId = data.properties[0]?.id ?? null;
-	state.dirty = false;
-	renderPropertyList();
-	if (state.selectedId) {
-		const property = getSelectedProperty();
-		if (property) fillForm(property);
-	}
-}
-
-async function checkSession() {
-	const res = await fetch('/api/admin/login');
-	const data = (await res.json()) as { authenticated: boolean };
-	return data.authenticated;
-}
-
-loginForm.addEventListener('submit', async (event) => {
-	event.preventDefault();
-	loginError.classList.add('admin-hidden');
-	const password = (loginForm.elements.namedItem('password') as HTMLInputElement).value;
-
-	const res = await fetch('/api/admin/login', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ password }),
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(`/api/admin/${path}`, init).catch(() => {
+		throw new Error('Connexion impossible. Vérifiez votre accès à Internet.');
 	});
-
-	if (!res.ok) {
-		const data = (await res.json()) as { error?: string };
-		loginError.textContent = data.error ?? 'Connexion impossible.';
-		loginError.classList.remove('admin-hidden');
-		return;
+	const data = await res.json().catch(() => ({}));
+	if (res.ok) return data as T;
+	const message = data.error ?? `Erreur du serveur (${res.status}).`;
+	if (res.status === 401 && path !== 'login') {
+		showLogin('Session expirée : reconnectez-vous, vos modifications sont conservées.');
+		throw new SessionExpired(message);
 	}
+	throw new Error(message);
+}
 
-	setView(true);
-	await loadProperties();
+const sendJson = (method: string, body: unknown): RequestInit => ({
+	method,
+	headers: { 'Content-Type': 'application/json' },
+	body: JSON.stringify(body),
 });
 
-logoutBtn.addEventListener('click', async () => {
-	await fetch('/api/admin/logout', { method: 'POST' });
-	state.properties = [];
-	state.selectedId = null;
-	state.dirty = false;
-	setView(false);
-	loginForm.reset();
-	clearStatus();
-});
+// --- État ---
 
-propertyForm.addEventListener('input', markDirty);
-propertyForm.addEventListener('change', markDirty);
-
-propertyForm.addEventListener('submit', async (event) => {
-	event.preventDefault();
-	persistCurrentFormToState();
-	saveBtn.disabled = true;
-
-	try {
-		const res = await fetch('/api/admin/properties', {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ properties: state.properties }),
-		});
-		const data = (await res.json()) as { error?: string; message?: string };
-		if (!res.ok) {
-			showStatus(data.error ?? 'Erreur lors de la sauvegarde.', 'error');
-			saveBtn.disabled = false;
-			return;
-		}
-		state.dirty = false;
-		renderPropertyList();
-		showStatus(data.message ?? 'Sauvegarde réussie.', 'success');
-	} catch {
-		showStatus('Erreur réseau lors de la sauvegarde.', 'error');
-		saveBtn.disabled = false;
-	}
-});
-
-addPropertyBtn.addEventListener('click', () => {
-	if (state.dirty && state.selectedId) {
-		persistCurrentFormToState();
-	}
-	const nextId = String(
-		Math.max(0, ...state.properties.map((p) => Number.parseInt(p.id, 10) || 0)) + 1
+function isDirty(): boolean {
+	return (
+		saved !== null &&
+		(newPhotos.size > 0 ||
+			deletedPhotos.size > 0 ||
+			JSON.stringify(properties) !== JSON.stringify(saved.properties))
 	);
-	const newProperty: PropertyJson = {
-		id: nextId,
-		title: 'Nouvelle propriété',
+}
+
+function useSnapshot(snapshot: Snapshot) {
+	saved = snapshot;
+	properties = clone(snapshot.properties);
+	newPhotos.clear();
+	deletedPhotos.clear();
+	if (!selected()) selectedId = properties[0]?.id ?? null;
+}
+
+/** Donne une valeur à un champ, ou retire le champ s'il est vide. */
+function assign(target: Record<string, unknown>, key: string, value: unknown) {
+	if (value === undefined || value === '') delete target[key];
+	else target[key] = value;
+}
+
+function photosOf(property: PropertyJson): string[] {
+	const folder = property.imagesFolder;
+	if (!folder) return [];
+	const added = [...newPhotos.values()].filter((p) => p.folder === folder).map((p) => p.filename);
+	const existing = (saved?.images[folder] ?? []).filter(
+		(filename) => !deletedPhotos.has(photoKey(folder, filename))
+	);
+	return applyImageOrder([...existing, ...added], property.imageOrder);
+}
+
+// --- Affichage ---
+
+function setStatus(el: HTMLElement, message: string, type: StatusType = 'info') {
+	el.textContent = message;
+	el.classList.toggle('admin-hidden', !message);
+	for (const t of ['error', 'success', 'info']) {
+		el.classList.toggle(`admin-status--${t}`, t === type);
+	}
+}
+
+const setSaveStatus = (message: string, type?: StatusType) =>
+	setStatus($('admin-status'), message, type);
+const setPhotoStatus = (message: string, type?: StatusType) =>
+	setStatus($('images-status'), message, type);
+
+function showError(error: unknown, show = setSaveStatus) {
+	if (error instanceof SessionExpired) show('');
+	else show(error instanceof Error ? error.message : 'Erreur inattendue.', 'error');
+}
+
+function showLogin(message = '') {
+	$('admin-app').classList.add('admin-hidden');
+	$('admin-login').classList.remove('admin-hidden');
+	setStatus($('login-error'), message, 'error');
+	$('password').focus();
+}
+
+function button(label: string, title: string, onClick: () => void, disabled = false) {
+	const el = document.createElement('button');
+	el.type = 'button';
+	el.textContent = label;
+	el.title = title;
+	el.setAttribute('aria-label', title);
+	el.disabled = disabled;
+	el.addEventListener('click', onClick);
+	return el;
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = '') {
+	const el = document.createElement(tag);
+	el.className = className;
+	el.textContent = text;
+	return el;
+}
+
+function refreshSaveBar() {
+	const dirty = isDirty();
+	saveBtn.disabled = busy || !dirty;
+	resetBtn.disabled = busy || !dirty;
+	if (dirty && !busy) setSaveStatus('Modifications non enregistrées.');
+}
+
+function renderList() {
+	$('property-count').textContent = String(properties.length);
+	$('property-list').replaceChildren(
+		...properties.map((property, index) => {
+			const item = element('li', 'admin-property-item');
+			item.classList.toggle('is-active', property.id === selectedId);
+
+			const open = element('button', 'admin-property-item__open');
+			open.type = 'button';
+			if (property.id === selectedId) open.setAttribute('aria-current', 'true');
+			const available = property.available !== false;
+			open.append(
+				element('span', 'admin-property-item__title', property.title || 'Sans titre'),
+				element('span', 'admin-property-item__meta', `${property.price || '…'} €/mois`),
+				element(
+					'span',
+					`admin-badge admin-badge--${available ? 'available' : 'unavailable'}`,
+					available ? 'Disponible' : 'Indisponible'
+				)
+			);
+			open.addEventListener('click', () => select(property.id));
+
+			const moves = element('div', 'admin-property-item__moves');
+			moves.append(
+				button('↑', 'Monter', () => moveProperty(index, -1), index === 0),
+				button('↓', 'Descendre', () => moveProperty(index, 1), index === properties.length - 1)
+			);
+			item.append(open, moves);
+			return item;
+		})
+	);
+}
+
+function photoSource(folder: string, filename: string): string {
+	const local = previews.get(photoKey(folder, filename));
+	if (local) return local;
+	const [path] = toImagePaths(folder, [encodeURIComponent(filename)]);
+	return useImageCdn ? `/.netlify/images?${new URLSearchParams({ url: path, w: '400' })}` : path;
+}
+
+function renderPhotos() {
+	const property = selected();
+	if (!property) return;
+	const folder = property.imagesFolder ?? '';
+	const photos = photosOf(property);
+	$('image-count').textContent = String(photos.length);
+	uploadInput.disabled = busy;
+
+	gallery.replaceChildren(
+		...photos.map((filename, index) => {
+			const card = element('li', 'admin-image-card');
+			card.draggable = !busy;
+
+			const img = document.createElement('img');
+			img.loading = 'lazy';
+			img.alt = `Photo ${index + 1}`;
+			img.src = photoSource(folder, filename);
+			// Photo enregistrée mais pas encore en ligne.
+			img.addEventListener(
+				'error',
+				() => (img.src = `/api/admin/images?${new URLSearchParams({ folder, filename })}`),
+				{ once: true }
+			);
+
+			const actions = element('div', 'admin-image-card__actions');
+			actions.append(
+				button('←', 'Avancer la photo', () => movePhoto(index, index - 1), busy || index === 0),
+				button(
+					'→',
+					'Reculer la photo',
+					() => movePhoto(index, index + 1),
+					busy || index === photos.length - 1
+				),
+				button('✕', `Supprimer la photo ${index + 1}`, () => deletePhoto(filename), busy)
+			);
+			card.append(
+				img,
+				element('span', 'admin-image-card__badge', index === 0 ? 'Couverture' : String(index + 1)),
+				actions
+			);
+
+			card.addEventListener('dragstart', (event) => {
+				draggedPhoto = filename;
+				event.dataTransfer?.setData('text/plain', filename);
+				card.classList.add('is-dragging');
+			});
+			card.addEventListener('dragend', () => {
+				draggedPhoto = null;
+				card.classList.remove('is-dragging');
+			});
+			card.addEventListener('dragover', (event) => {
+				if (!draggedPhoto || draggedPhoto === filename) return;
+				event.preventDefault();
+				card.classList.add('is-drop-target');
+			});
+			card.addEventListener('dragleave', () => card.classList.remove('is-drop-target'));
+			card.addEventListener('drop', (event) => {
+				event.preventDefault();
+				card.classList.remove('is-drop-target');
+				if (draggedPhoto) movePhoto(photos.indexOf(draggedPhoto), index);
+			});
+			return card;
+		})
+	);
+}
+
+function renderEditorHead(property: PropertyJson) {
+	$('editor-title').textContent = property.title || 'Sans titre';
+	const online = saved?.properties.some((p) => p.id === property.id);
+	const link = $<HTMLAnchorElement>('view-link');
+	link.classList.toggle('admin-hidden', !online);
+	link.href = `/bien/${property.id}`;
+	$('colocation-fields').classList.toggle('admin-hidden', !property.isColocation);
+}
+
+function renderMap(recenter: boolean) {
+	const zone = selected()?.coordinates;
+	map ??= createZoneMap($('admin-map'), placeZone);
+	map.show(zone, recenter);
+	radiusInput.disabled = !zone;
+	$<HTMLButtonElement>('remove-map-btn').disabled = !zone;
+}
+
+function fieldValue(property: PropertyJson, name: string): unknown {
+	if (name === 'available') return property.available !== false;
+	if (name === 'features') return property.features.join('\n');
+	if (name === 'longDescription') {
+		const text = property.longDescription;
+		return Array.isArray(text) ? text.join('\n\n') : text;
+	}
+	const [key, charge] = name.split('.');
+	const value = (property as Record<string, any>)[key];
+	return charge ? value?.[charge] : value;
+}
+
+function fields() {
+	return [...form.elements].filter(
+		(el): el is HTMLInputElement | HTMLTextAreaElement =>
+			(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.name !== ''
+	);
+}
+
+function render() {
+	const property = selected();
+	renderList();
+	refreshSaveBar();
+	form.classList.toggle('admin-hidden', !property);
+	$('editor-empty').classList.toggle('admin-hidden', Boolean(property));
+	if (!property) return;
+
+	for (const field of fields()) {
+		const value = fieldValue(property, field.name);
+		if (field instanceof HTMLInputElement && field.type === 'checkbox') field.checked = Boolean(value);
+		else field.value = value === undefined || value === null ? '' : String(value);
+	}
+	radiusInput.value = property.coordinates
+		? String(property.coordinates.radiusMeters ?? DEFAULT_RADIUS)
+		: '';
+	renderEditorHead(property);
+	renderPhotos();
+	renderMap(true);
+}
+
+function select(id: string) {
+	selectedId = id;
+	setPhotoStatus('');
+	render();
+	const { top } = form.getBoundingClientRect();
+	if (top < 0 || top > window.innerHeight / 2) form.scrollIntoView();
+}
+
+// --- Modifications ---
+
+/** Ne touche que le champ modifié : le reste de l'annonce garde exactement sa forme d'origine. */
+function updateField(field: HTMLInputElement | HTMLTextAreaElement) {
+	const property = selected();
+	if (!property) return;
+	const target = property as unknown as Record<string, any>;
+	const { name } = field;
+	const text = field.value.trim();
+	const [key, charge] = name.split('.');
+
+	if (name === 'available') assign(target, name, (field as HTMLInputElement).checked ? undefined : false);
+	else if (name === 'isColocation') {
+		assign(target, name, (field as HTMLInputElement).checked || undefined);
+	} else if (name === 'features') {
+		property.features = text.split('\n').map((line) => line.trim()).filter(Boolean);
+	} else if (name === 'longDescription') {
+		property.longDescription = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+	} else if (charge) {
+		const charges = { ...target[key] };
+		assign(charges, charge, text);
+		assign(target, key, Object.keys(charges).length ? charges : undefined);
+	} else if (field.type === 'number') target[name] = Number(text);
+	else if (name === 'title' || name === 'address') target[name] = text;
+	else assign(target, name, text);
+
+	renderEditorHead(property);
+	renderList();
+	refreshSaveBar();
+}
+
+function moveProperty(index: number, step: number) {
+	const [property] = properties.splice(index, 1);
+	properties.splice(index + step, 0, property);
+	renderList();
+	refreshSaveBar();
+}
+
+function addProperty() {
+	const used = [...properties, ...(saved?.properties ?? [])];
+	const id = String(Math.max(0, ...used.map((p) => Number.parseInt(p.id, 10) || 0)) + 1);
+	properties.unshift({
+		id,
+		title: 'Nouveau bien',
 		address: '',
 		price: 0,
 		surface: 0,
 		rooms: 1,
+		imagesFolder: `bien-${id}`,
 		features: [],
-		longDescription: [],
-	};
-	state.properties.unshift(newProperty);
-	state.selectedId = nextId;
-	state.dirty = true;
-	saveBtn.disabled = false;
-	fillForm(newProperty);
-	renderPropertyList();
-});
-
-deletePropertyBtn.addEventListener('click', () => {
-	if (!state.selectedId) return;
-	if (!window.confirm('Supprimer cette propriété ?')) return;
-	state.properties = state.properties.filter((p) => p.id !== state.selectedId);
-	state.selectedId = state.properties[0]?.id ?? null;
-	state.dirty = true;
-	saveBtn.disabled = false;
-	renderPropertyList();
-	if (state.selectedId) {
-		fillForm(getSelectedProperty()!);
-	} else {
-		propertyForm.reset();
-		editorTitle.textContent = 'Aucune propriété sélectionnée';
-	}
-});
-
-document.getElementById('add-paragraph-btn')?.addEventListener('click', () => {
-	const container = document.getElementById('long-description-paragraphs')!;
-	const row = document.createElement('div');
-	row.className = 'admin-paragraph-row';
-	row.innerHTML = `
-		<textarea class="long-desc-paragraph" rows="4" placeholder="Nouveau paragraphe"></textarea>
-		<button type="button" class="admin-btn admin-btn--danger remove-paragraph-btn">Suppr.</button>
-	`;
-	row.querySelector('.remove-paragraph-btn')?.addEventListener('click', () => {
-		row.remove();
-		markDirty();
 	});
-	row.querySelector('textarea')?.addEventListener('input', markDirty);
-	container.appendChild(row);
-	markDirty();
-});
+	select(id);
+	$<HTMLInputElement>('title').select();
+}
 
-imagesFolderInput?.addEventListener('change', () => {
-	void loadImages();
-});
-
-imageUploadInput?.addEventListener('change', () => {
-	if (imageUploadInput.files?.length) {
-		void uploadImages(imageUploadInput.files);
+function deleteProperty() {
+	const property = selected();
+	if (!property) return;
+	if (!window.confirm(`Supprimer « ${property.title} » et ses photos du site ?`)) return;
+	const folder = property.imagesFolder;
+	const index = properties.indexOf(property);
+	properties.splice(index, 1);
+	if (!properties.some((p) => p.imagesFolder === folder)) {
+		for (const [key, photo] of newPhotos) if (photo.folder === folder) newPhotos.delete(key);
 	}
-});
+	selectedId = (properties[index] ?? properties[index - 1])?.id ?? null;
+	render();
+}
 
-backLink.addEventListener('click', (event) => {
-	if (state.dirty && !window.confirm('Des modifications non enregistrées seront perdues. Continuer ?')) {
-		event.preventDefault();
-	}
-});
+function movePhoto(from: number, to: number) {
+	const property = selected();
+	if (!property || busy || from < 0) return;
+	const order = photosOf(property);
+	order.splice(to, 0, ...order.splice(from, 1));
+	property.imageOrder = order;
+	renderPhotos();
+	refreshSaveBar();
+}
 
-(async () => {
-	try {
-		if (await checkSession()) {
-			setView(true);
-			await loadProperties();
-		} else {
-			setView(false);
+function deletePhoto(filename: string) {
+	const property = selected();
+	const folder = property?.imagesFolder;
+	if (!property || !folder || busy) return;
+	const key = photoKey(folder, filename);
+	if (!newPhotos.delete(key)) deletedPhotos.set(key, { folder, filename });
+	const order = photosOf(property);
+	assign(property as Record<string, any>, 'imageOrder', order.length ? order : undefined);
+	renderPhotos();
+	refreshSaveBar();
+}
+
+async function addPhotos(files: File[]) {
+	const property = selected();
+	if (!property || busy || !files.length) return;
+	const folder = (property.imagesFolder ??= `bien-${property.id}`);
+	const stamp = Date.now().toString(36);
+	const errors: string[] = [];
+	setBusy(true);
+
+	for (const [index, file] of files.entries()) {
+		setPhotoStatus(`Envoi de la photo ${index + 1} sur ${files.length}…`);
+		try {
+			const photo = await preparePhoto(file);
+			const { blob } = await api<{ blob: string }>('images', {
+				method: 'POST',
+				headers: { 'Content-Type': 'image/jpeg' },
+				body: photo,
+			});
+			// Nom toujours neuf : une photo remplacée ne reste pas en cache chez les visiteurs.
+			const filename = `${folder.toLowerCase()}-${stamp}-${index + 1}.jpg`;
+			const key = photoKey(folder, filename);
+			const preview = URL.createObjectURL(photo);
+			const order = photosOf(property);
+			newPhotos.set(key, { folder, filename, blob, preview });
+			previews.set(key, preview);
+			property.imageOrder = [...order, filename];
+		} catch (error) {
+			errors.push(error instanceof Error ? error.message : 'Erreur inattendue.');
+			if (error instanceof SessionExpired) break;
 		}
-	} catch {
-		setView(false);
 	}
-})();
+
+	setBusy(false);
+	if (errors.length) setPhotoStatus(errors.join(' '), 'error');
+	else setPhotoStatus('Photos ajoutées. Enregistrez pour les mettre en ligne.', 'success');
+}
+
+function placeZone(lat: number, lng: number) {
+	const property = selected();
+	if (!property) return;
+	const radiusMeters = property.coordinates?.radiusMeters ?? DEFAULT_RADIUS;
+	property.coordinates = { lat, lng, radiusMeters };
+	radiusInput.value = String(radiusMeters);
+	renderMap(false);
+	refreshSaveBar();
+}
+
+// --- Enregistrement et session ---
+
+function setBusy(value: boolean) {
+	busy = value;
+	form.inert = value;
+	$('property-list').inert = value;
+	$<HTMLButtonElement>('add-property-btn').disabled = value;
+	renderPhotos();
+	refreshSaveBar();
+}
+
+async function save() {
+	if (!saved || busy || !isDirty()) return;
+	const problem = findPropertyProblem(properties);
+	if (problem) {
+		if (problem.id && problem.id !== selectedId) select(problem.id);
+		setSaveStatus(problem.message, 'error');
+		return;
+	}
+
+	setBusy(true);
+	setSaveStatus('Enregistrement…');
+	let result: { message: string; type: StatusType } | null = null;
+	let failure: unknown;
+	try {
+		useSnapshot(
+			await api<Snapshot>(
+				'properties',
+				sendJson('PUT', {
+					properties,
+					revision: saved.revision,
+					added: [...newPhotos.values()].map(({ folder, filename, blob }) => ({ folder, filename, blob })),
+					deleted: [...deletedPhotos.values()],
+				})
+			)
+		);
+		result = {
+			message: import.meta.env.DEV
+				? 'Enregistré dans les fichiers du projet.'
+				: 'Enregistré. Le site sera à jour dans une à deux minutes.',
+			type: 'success',
+		};
+	} catch (error) {
+		failure = error;
+	}
+	setBusy(false);
+	if (result) {
+		setPhotoStatus('');
+		render();
+		setSaveStatus(result.message, result.type);
+	} else showError(failure);
+}
+
+function reset() {
+	if (!saved || !window.confirm('Annuler toutes les modifications non enregistrées ?')) return;
+	useSnapshot(saved);
+	setPhotoStatus('');
+	setSaveStatus('');
+	render();
+}
+
+async function openApp() {
+	$('admin-login').classList.add('admin-hidden');
+	$('admin-app').classList.remove('admin-hidden');
+	// Après une session expirée, les modifications en cours sont toujours là.
+	if (saved) return refreshSaveBar();
+	setSaveStatus('Chargement…');
+	try {
+		useSnapshot(await api<Snapshot>('properties'));
+		setSaveStatus('');
+		render();
+	} catch (error) {
+		showError(error);
+	}
+}
+
+$('login-form').addEventListener('submit', async (event) => {
+	event.preventDefault();
+	const input = $<HTMLInputElement>('password');
+	const submit = $('login-form').querySelector('button')!;
+	submit.disabled = true;
+	try {
+		await api('login', sendJson('POST', { password: input.value }));
+		input.value = '';
+		setStatus($('login-error'), '');
+		await openApp();
+	} catch (error) {
+		showError(error, (message, type) => setStatus($('login-error'), message, type));
+	} finally {
+		submit.disabled = false;
+	}
+});
+
+$('logout-btn').addEventListener('click', async () => {
+	if (isDirty() && !window.confirm('Les modifications non enregistrées seront perdues. Continuer ?')) return;
+	try {
+		await api('logout', { method: 'POST' });
+		saved = null;
+		location.reload();
+	} catch (error) {
+		showError(error);
+	}
+});
+
+form.addEventListener('submit', (event) => event.preventDefault());
+form.addEventListener('input', ({ target }) => {
+	if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+		if (target.name) updateField(target);
+	}
+});
+radiusInput.addEventListener('input', () => {
+	const zone = selected()?.coordinates;
+	if (!zone) return;
+	zone.radiusMeters = Number(radiusInput.value);
+	renderMap(false);
+	refreshSaveBar();
+});
+$('remove-map-btn').addEventListener('click', () => {
+	const property = selected();
+	if (!property) return;
+	delete property.coordinates;
+	radiusInput.value = '';
+	renderMap(false);
+	refreshSaveBar();
+});
+uploadInput.addEventListener('change', async () => {
+	const files = [...(uploadInput.files ?? [])];
+	uploadInput.value = '';
+	await addPhotos(files);
+});
+$('add-property-btn').addEventListener('click', addProperty);
+$('delete-property-btn').addEventListener('click', deleteProperty);
+saveBtn.addEventListener('click', save);
+resetBtn.addEventListener('click', reset);
+window.addEventListener('beforeunload', (event) => {
+	if (busy || isDirty()) event.preventDefault();
+});
+
+api<{ authenticated: boolean }>('login')
+	.then(({ authenticated }) => (authenticated ? openApp() : showLogin()))
+	.catch((error) => showLogin(error instanceof Error ? error.message : ''));

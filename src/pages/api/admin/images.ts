@@ -1,153 +1,52 @@
 import type { APIRoute } from 'astro';
-import { requireAdmin } from '../../../utils/admin-auth';
-import {
-	deletePropertyImage,
-	listPropertyImages,
-	reorderPropertyImages,
-	uploadPropertyImages,
-} from '../../../utils/images-store';
+import { requireAdmin } from '../../../utils/admin/auth';
+import { AdminError, errorResponse, json } from '../../../utils/admin/http';
+import { getStore } from '../../../utils/admin/store';
+import { isValidFolder, isValidImageFilename } from '../../../utils/property-images';
 
 export const prerender = false;
 
+/** Netlify refuse les corps de plus de 6 Mo une fois encodés en base64, soit environ 4,5 Mo. */
+const MAX_BYTES = 4.5 * 1024 * 1024;
+
+const TYPES: Record<string, string> = { png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+
+/** Photo enregistrée mais pas encore en ligne : le site met une à deux minutes à se reconstruire. */
 export const GET: APIRoute = async (context) => {
-	const authError = requireAdmin(context);
-	if (authError) return authError;
-
-	const propertyId = context.url.searchParams.get('propertyId');
-	if (!propertyId) {
-		return new Response(JSON.stringify({ error: 'Paramètre propertyId requis.' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-
+	const denied = requireAdmin(context);
+	if (denied) return denied;
 	try {
-		const payload = await listPropertyImages(propertyId);
-		return new Response(JSON.stringify(payload), {
-			status: 200,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	} catch (error) {
-		const message = error instanceof Error ? error.message : 'Erreur de lecture.';
-		return new Response(JSON.stringify({ error: message }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-};
-
-export const POST: APIRoute = async (context) => {
-	const authError = requireAdmin(context);
-	if (authError) return authError;
-
-	const form = await context.request.formData();
-	const propertyId = form.get('propertyId');
-	if (typeof propertyId !== 'string' || !propertyId.trim()) {
-		return new Response(JSON.stringify({ error: 'Champ propertyId requis.' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-
-	const uploads: { name: string; data: Buffer }[] = [];
-	for (const value of form.values()) {
-		if (value instanceof File && value.size > 0) {
-			const data = Buffer.from(await value.arrayBuffer());
-			uploads.push({ name: value.name, data });
+		const folder = context.url.searchParams.get('folder');
+		const filename = context.url.searchParams.get('filename');
+		if (!isValidFolder(folder) || !isValidImageFilename(filename)) {
+			throw new AdminError('Photo invalide.');
 		}
-	}
-
-	try {
-		const result = await uploadPropertyImages(propertyId, uploads);
-		const images = await listPropertyImages(propertyId);
-		return new Response(
-			JSON.stringify({
-				ok: true,
-				uploaded: result.uploaded,
-				imageOrder: result.property.imageOrder,
-				...images,
-			}),
-			{ status: 200, headers: { 'Content-Type': 'application/json' } }
-		);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : 'Erreur upload.';
-		return new Response(JSON.stringify({ error: message }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
+		const data = await (await getStore()).readImage({ folder, filename });
+		if (!data) throw new AdminError('Photo introuvable.', 404);
+		const extension = filename.split('.').pop()!.toLowerCase();
+		return new Response(new Uint8Array(data), {
+			headers: {
+				'Content-Type': TYPES[extension] ?? 'image/jpeg',
+				'Cache-Control': 'private, max-age=3600',
+			},
 		});
+	} catch (error) {
+		return errorResponse(error);
 	}
 };
 
-export const PUT: APIRoute = async (context) => {
-	const authError = requireAdmin(context);
-	if (authError) return authError;
-
-	let body: { propertyId?: string; order?: string[] };
+/** Reçoit une photo JPEG (déjà réduite par le navigateur) et renvoie son identifiant, à joindre à l'enregistrement. */
+export const POST: APIRoute = async (context) => {
+	const denied = requireAdmin(context);
+	if (denied) return denied;
 	try {
-		body = await context.request.json();
-	} catch {
-		return new Response(JSON.stringify({ error: 'Corps JSON invalide.' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-
-	if (!body.propertyId || !Array.isArray(body.order)) {
-		return new Response(JSON.stringify({ error: 'propertyId et order requis.' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-
-	try {
-		const property = await reorderPropertyImages(body.propertyId, body.order);
-		const images = await listPropertyImages(body.propertyId);
-		return new Response(
-			JSON.stringify({ ok: true, imageOrder: property.imageOrder, ...images }),
-			{ status: 200, headers: { 'Content-Type': 'application/json' } }
-		);
+		const data = Buffer.from(await context.request.arrayBuffer());
+		if (data.byteLength > MAX_BYTES) throw new AdminError('Photo trop lourde.', 413);
+		if (data[0] !== 0xff || data[1] !== 0xd8 || data[2] !== 0xff) {
+			throw new AdminError('Ce fichier n’est pas une photo JPEG.');
+		}
+		return json({ blob: await (await getStore()).saveBlob(data) });
 	} catch (error) {
-		const message = error instanceof Error ? error.message : 'Erreur de réordonnancement.';
-		return new Response(JSON.stringify({ error: message }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-};
-
-export const DELETE: APIRoute = async (context) => {
-	const authError = requireAdmin(context);
-	if (authError) return authError;
-
-	let body: { propertyId?: string; filename?: string };
-	try {
-		body = await context.request.json();
-	} catch {
-		return new Response(JSON.stringify({ error: 'Corps JSON invalide.' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-
-	if (!body.propertyId || !body.filename) {
-		return new Response(JSON.stringify({ error: 'propertyId et filename requis.' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
-	}
-
-	try {
-		const property = await deletePropertyImage(body.propertyId, body.filename);
-		const images = await listPropertyImages(body.propertyId);
-		return new Response(
-			JSON.stringify({ ok: true, imageOrder: property.imageOrder, ...images }),
-			{ status: 200, headers: { 'Content-Type': 'application/json' } }
-		);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : 'Erreur de suppression.';
-		return new Response(JSON.stringify({ error: message }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' },
-		});
+		return errorResponse(error);
 	}
 };

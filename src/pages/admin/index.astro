@@ -1,245 +1,205 @@
 ---
 import Layout from '../../layouts/Layout.astro';
+import 'leaflet/dist/leaflet.css';
 import '../../styles/admin.css';
-
-export const prerender = false;
 ---
 
-<Layout
-	title="Administration"
-	description="Espace d'administration des propriétés"
-	noIndex={true}
-	showContactWidget={false}
->
-	<div class="admin-body">
-		<div id="admin-login" class="admin-shell">
+<Layout title="Administration" description="Espace d'administration des annonces" internal>
+	<main class="admin-body" id="admin" data-image-cdn={process.env.NETLIFY ? 'true' : undefined}>
+		<div id="admin-login" class="admin-shell admin-hidden">
 			<div class="admin-login">
 				<h1>Administration</h1>
-				<p>Connectez-vous pour modifier les propriétés du site.</p>
+				<p>Connectez-vous pour modifier les annonces du site.</p>
 				<form id="login-form">
 					<div class="admin-field">
 						<label for="password">Mot de passe</label>
 						<input id="password" name="password" type="password" autocomplete="current-password" required />
 					</div>
-					<p id="login-error" class="admin-status admin-status--error admin-hidden"></p>
+					<p id="login-error" class="admin-status admin-status--error admin-hidden" role="alert"></p>
 					<button type="submit" class="admin-btn admin-btn--primary">Se connecter</button>
 				</form>
-				<p style="margin-top: 1.5rem;">
-					<a href="/" class="admin-link">← Retour au site</a>
-				</p>
+				<p class="admin-login__back"><a href="/" class="admin-link">← Retour au site</a></p>
 			</div>
 		</div>
 
 		<div id="admin-app" class="admin-shell admin-hidden">
 			<header class="admin-header">
-				<div>
-					<h1>Administration des biens</h1>
-					<p style="margin: 0.25rem 0 0; color: #64748b;">Éditez le contenu de properties.json</p>
-				</div>
+				<h1>Mes annonces</h1>
 				<div class="admin-header__actions">
-					<a id="back-link" href="/" class="admin-btn admin-btn--secondary" style="display: inline-flex; align-items: center;">← Site</a>
+					<a href="/" class="admin-btn admin-btn--secondary">Voir le site</a>
 					<button id="logout-btn" type="button" class="admin-btn admin-btn--secondary">Déconnexion</button>
-					<button id="save-btn" type="submit" form="property-form" class="admin-btn admin-btn--primary" disabled>
-						Enregistrer tout
-					</button>
 				</div>
 			</header>
 
 			<div class="admin-layout">
-				<aside class="admin-sidebar">
-					<h2>Propriétés ({' '}
-						<span id="property-count">—</span>)
-					</h2>
-					<button id="add-property-btn" type="button" class="admin-btn admin-btn--secondary" style="width: 100%; margin-bottom: 0.75rem;">
-						+ Ajouter
-					</button>
-					<div id="property-list" class="admin-property-list"></div>
+				<aside class="admin-panel admin-sidebar">
+					<h2>Biens (<span id="property-count">0</span>)</h2>
+					<p class="admin-hint">Dans l'ordre d'affichage du site. Les biens indisponibles passent toujours à la fin.</p>
+					<button id="add-property-btn" type="button" class="admin-btn admin-btn--secondary">+ Ajouter un bien</button>
+					<ul id="property-list" class="admin-property-list"></ul>
 				</aside>
 
-				<section class="admin-editor">
-					<h2 id="editor-title">Sélectionnez une propriété</h2>
-					<form id="property-form">
-						<div class="admin-form-grid">
-							<div class="admin-field">
-								<label for="id">ID</label>
-								<input id="id" name="id" required />
-							</div>
-							<div class="admin-field admin-field--inline">
-								<input id="available" name="available" type="checkbox" checked />
-								<label for="available">Disponible à la location</label>
-							</div>
+				<section class="admin-panel">
+					<p id="editor-empty" class="admin-hint admin-hidden">Aucun bien. Ajoutez-en un pour commencer.</p>
+					<form id="property-form" novalidate>
+						<div class="admin-editor__head">
+							<h2 id="editor-title"></h2>
+							<a id="view-link" class="admin-link" target="_blank" rel="noopener">Voir la fiche en ligne ↗</a>
 						</div>
 
+						<div class="admin-field admin-field--inline">
+							<input id="available" name="available" type="checkbox" />
+							<label for="available">Disponible à la location</label>
+						</div>
 						<div class="admin-field">
 							<label for="title">Titre</label>
-							<input id="title" name="title" required />
+							<input id="title" name="title" />
 						</div>
-
 						<div class="admin-field">
-							<label for="address">Adresse / localisation (texte affiché)</label>
-							<input id="address" name="address" required />
+							<label for="address">Adresse affichée</label>
+							<input id="address" name="address" />
 						</div>
-
 						<div class="admin-form-grid admin-form-grid--3">
 							<div class="admin-field">
-								<label for="price">Prix (€/mois)</label>
-								<input id="price" name="price" type="number" min="0" step="1" required />
+								<label for="price">Loyer total (€/mois)</label>
+								<input id="price" name="price" type="number" min="0" step="any" inputmode="decimal" />
 							</div>
 							<div class="admin-field">
 								<label for="surface">Surface (m²)</label>
-								<input id="surface" name="surface" type="number" min="0" step="1" required />
+								<input id="surface" name="surface" type="number" min="0" step="any" inputmode="decimal" />
 							</div>
 							<div class="admin-field">
 								<label for="rooms">Pièces</label>
-								<input id="rooms" name="rooms" type="number" min="0" step="1" required />
+								<input id="rooms" name="rooms" type="number" min="1" step="1" inputmode="numeric" />
 							</div>
 						</div>
-
 						<div class="admin-field">
-							<label for="shortDescription">Description courte</label>
-							<textarea id="shortDescription" name="shortDescription" rows="3"></textarea>
+							<label for="priceNote">Précision sur le loyer</label>
+							<input id="priceNote" name="priceNote" placeholder="Ex. Eau et TEOM inclus" />
 						</div>
 
 						<div class="admin-section">
-							<h3>Description longue (paragraphes)</h3>
-							<div id="long-description-paragraphs" class="admin-paragraphs"></div>
-							<button id="add-paragraph-btn" type="button" class="admin-btn admin-btn--secondary">+ Ajouter un paragraphe</button>
+							<div class="admin-editor__head">
+								<h3>Photos (<span id="image-count">0</span>)</h3>
+								<label class="admin-btn admin-btn--secondary admin-upload">
+									+ Ajouter des photos
+									<input id="image-upload" type="file" accept="image/*" multiple />
+								</label>
+							</div>
+							<p class="admin-hint">La première photo est la couverture. Glissez les photos ou utilisez les flèches pour changer l'ordre.</p>
+							<p id="images-status" class="admin-status admin-hidden" role="status"></p>
+							<ul id="image-gallery" class="admin-image-gallery"></ul>
 						</div>
 
-						<div class="admin-form-grid">
+						<div class="admin-section">
+							<h3>Textes</h3>
 							<div class="admin-field">
-								<label for="imagesFolder">Dossier images (public/images/…)</label>
-								<input id="imagesFolder" name="imagesFolder" placeholder="Ex. Walson" />
+								<label for="shortDescription">Description courte (page d'accueil)</label>
+								<textarea id="shortDescription" name="shortDescription" rows="3"></textarea>
 							</div>
 							<div class="admin-field">
-								<label for="floor">Étage</label>
-								<input id="floor" name="floor" />
+								<label for="longDescription">Description complète</label>
+								<textarea id="longDescription" name="longDescription" rows="14" aria-describedby="long-hint"></textarea>
+								<p id="long-hint" class="admin-hint">Laissez une ligne vide entre deux paragraphes.</p>
+							</div>
+							<div class="admin-field">
+								<label for="features">Équipements (un par ligne)</label>
+								<textarea id="features" name="features" rows="8" aria-describedby="features-hint"></textarea>
+								<p id="features-hint" class="admin-hint">Les premiers de la liste sont affichés sur la page d'accueil.</p>
 							</div>
 						</div>
 
-						<div class="admin-section" id="images-section">
-							<div class="admin-images-header">
-								<div>
-									<h3>Photos</h3>
-									<p id="images-folder-hint" class="admin-images-hint">Définissez un dossier images pour gérer les photos.</p>
+						<div class="admin-section">
+							<h3>Informations pratiques</h3>
+							<div class="admin-form-grid">
+								<div class="admin-field">
+									<label for="floor">Étage</label>
+									<input id="floor" name="floor" />
 								</div>
-								<div class="admin-images-actions">
-									<label class="admin-btn admin-btn--secondary admin-upload-label">
-										+ Ajouter des photos
-										<input id="image-upload-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
-									</label>
+								<div class="admin-field">
+									<label for="parking">Parking</label>
+									<input id="parking" name="parking" />
+								</div>
+								<div class="admin-field">
+									<label for="leaseType">Type de bail</label>
+									<input id="leaseType" name="leaseType" />
+								</div>
+								<div class="admin-field">
+									<label for="leasePeriod">Période de bail</label>
+									<input id="leasePeriod" name="leasePeriod" placeholder="01/08/26 - 30/06/27" />
 								</div>
 							</div>
-							<p id="images-status" class="admin-images-status admin-hidden"></p>
-							<div id="image-gallery" class="admin-image-gallery"></div>
-							<p class="admin-images-hint">Glissez-déposez les vignettes pour changer l'ordre d'affichage. La première photo est la couverture.</p>
 						</div>
 
-						<div class="admin-field">
-							<label for="features">Équipements (un par ligne)</label>
-							<textarea id="features" name="features" rows="6" placeholder="Lave-linge&#10;Double vitrage"></textarea>
-						</div>
-
-						<div class="admin-form-grid">
-							<div class="admin-field">
-								<label for="priceNote">Note prix</label>
-								<input id="priceNote" name="priceNote" placeholder="Ex. Eau et TEOM inclus" />
-							</div>
-							<div class="admin-field">
-								<label for="parking">Parking</label>
-								<input id="parking" name="parking" />
-							</div>
-						</div>
-
-						<div class="admin-form-grid">
-							<div class="admin-field">
-								<label for="leaseType">Type de bail</label>
-								<input id="leaseType" name="leaseType" />
-							</div>
-							<div class="admin-field">
-								<label for="leasePeriod">Période de bail</label>
-								<input id="leasePeriod" name="leasePeriod" placeholder="01/08/26 - 30/06/27" />
+						<div class="admin-section">
+							<h3>Charges en plus du loyer</h3>
+							<div class="admin-form-grid">
+								<div class="admin-field">
+									<label for="charge-edf">Électricité</label>
+									<input id="charge-edf" name="additionalCharges.edf" />
+								</div>
+								<div class="admin-field">
+									<label for="charge-gdf">Gaz</label>
+									<input id="charge-gdf" name="additionalCharges.gdf" />
+								</div>
+								<div class="admin-field">
+									<label for="charge-internet">Internet</label>
+									<input id="charge-internet" name="additionalCharges.internet" />
+								</div>
+								<div class="admin-field">
+									<label for="charge-deposit">Caution</label>
+									<input id="charge-deposit" name="additionalCharges.deposit" />
+								</div>
 							</div>
 						</div>
 
 						<div class="admin-section">
 							<h3>Colocation</h3>
-							<div class="admin-form-grid">
-								<div class="admin-field admin-field--inline">
-									<input id="isColocation" name="isColocation" type="checkbox" />
-									<label for="isColocation">Colocation</label>
-								</div>
+							<div class="admin-field admin-field--inline">
+								<input id="isColocation" name="isColocation" type="checkbox" />
+								<label for="isColocation">Proposé en colocation</label>
+							</div>
+							<div id="colocation-fields" class="admin-form-grid">
 								<div class="admin-field">
-									<label for="colocationPrice">Prix colocation</label>
+									<label for="colocationPrice">Loyer par personne (€/mois)</label>
 									<input id="colocationPrice" name="colocationPrice" placeholder="410 ou 425-445" />
 								</div>
-							</div>
-							<div class="admin-field">
-								<label for="colocationDetails">Détails colocation</label>
-								<input id="colocationDetails" name="colocationDetails" />
-							</div>
-						</div>
-
-						<div class="admin-section">
-							<h3>Charges additionnelles</h3>
-							<div class="admin-form-grid">
 								<div class="admin-field">
-									<label for="charge_edf">EDF</label>
-									<input id="charge_edf" name="charge_edf" />
-								</div>
-								<div class="admin-field">
-									<label for="charge_gdf">GDF</label>
-									<input id="charge_gdf" name="charge_gdf" />
-								</div>
-								<div class="admin-field">
-									<label for="charge_internet">Internet</label>
-									<input id="charge_internet" name="charge_internet" />
-								</div>
-								<div class="admin-field">
-									<label for="charge_deposit">Caution</label>
-									<input id="charge_deposit" name="charge_deposit" />
+									<label for="colocationDetails">Détails</label>
+									<input id="colocationDetails" name="colocationDetails" />
 								</div>
 							</div>
 						</div>
 
 						<div class="admin-section">
-							<h3>Carte (zone approximative)</h3>
-							<div class="admin-form-grid admin-form-grid--3">
+							<h3>Carte</h3>
+							<p class="admin-hint">Cliquez sur la carte pour placer la zone. Seul ce cercle est montré aux visiteurs, jamais l'adresse exacte.</p>
+							<div id="admin-map" class="admin-map"></div>
+							<div class="admin-map__controls">
 								<div class="admin-field">
-									<label for="coord_lat">Latitude</label>
-									<input id="coord_lat" name="coord_lat" type="number" step="any" />
+									<label for="radius">Rayon de la zone (m)</label>
+									<input id="radius" type="number" min="25" step="5" inputmode="numeric" />
 								</div>
-								<div class="admin-field">
-									<label for="coord_lng">Longitude</label>
-									<input id="coord_lng" name="coord_lng" type="number" step="any" />
-								</div>
-								<div class="admin-field">
-									<label for="coord_radius">Rayon (m)</label>
-									<input id="coord_radius" name="coord_radius" type="number" min="0" step="1" placeholder="160" />
-								</div>
+								<button id="remove-map-btn" type="button" class="admin-btn admin-btn--secondary">Retirer la carte</button>
 							</div>
 						</div>
 
-						<div style="display: flex; gap: 0.75rem; margin-top: 1.5rem;">
-							<button type="submit" class="admin-btn admin-btn--primary">Enregistrer tout</button>
-							<button id="delete-property-btn" type="button" class="admin-btn admin-btn--danger">Supprimer cette propriété</button>
+						<div class="admin-section">
+							<button id="delete-property-btn" type="button" class="admin-btn admin-btn--danger">Supprimer ce bien</button>
 						</div>
 					</form>
 				</section>
 			</div>
 
-			<p id="admin-status" class="admin-status admin-hidden"></p>
+			<div class="admin-savebar">
+				<p id="admin-status" class="admin-savebar__status" role="status"></p>
+				<button id="reset-btn" type="button" class="admin-btn admin-btn--secondary" disabled>Annuler</button>
+				<button id="save-btn" type="button" class="admin-btn admin-btn--primary" disabled>Enregistrer</button>
+			</div>
 		</div>
-	</div>
+	</main>
 </Layout>
 
 <script>
-	import '../../scripts/admin-client.ts';
-
-	const countEl = document.getElementById('property-count');
-	const observer = new MutationObserver(() => {
-		const count = document.querySelectorAll('.admin-property-item').length;
-		if (countEl) countEl.textContent = String(count);
-	});
-	observer.observe(document.getElementById('property-list')!, { childList: true });
+	import '../../scripts/admin-client';
 </script>

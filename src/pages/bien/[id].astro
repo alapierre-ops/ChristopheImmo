@@ -368,7 +368,7 @@ const jsonLdProperty =
 						)}
 					</div>
 
-					{property.additionalCharges && (property.additionalCharges.edf || property.additionalCharges.internet || property.additionalCharges.deposit) && (
+					{property.additionalCharges && (property.additionalCharges.edf || property.additionalCharges.gdf || property.additionalCharges.internet || property.additionalCharges.deposit) && (
 						<div class="info-card">
 							<h3>Charges supplémentaires</h3>
 							{property.additionalCharges.edf && (
@@ -380,6 +380,17 @@ const jsonLdProperty =
 									<div>
 										<div class="info-label">Électricité</div>
 										<div class="info-value">{property.additionalCharges.edf}</div>
+									</div>
+								</div>
+							)}
+							{property.additionalCharges.gdf && (
+								<div class="info-item">
+									<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M12 2s6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 2-5s1 2 2 2c2 0 2-5 2-9z"/>
+									</svg>
+									<div>
+										<div class="info-label">Gaz</div>
+										<div class="info-value">{property.additionalCharges.gdf}</div>
 									</div>
 								</div>
 							)}

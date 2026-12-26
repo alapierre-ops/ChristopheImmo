@@ -11,7 +11,8 @@ interface Props {
 	image?: string;
 	/** Le site n'est pas référencé, à la demande du propriétaire : `noindex` partout par défaut. */
 	noIndex?: boolean;
-	showContactWidget?: boolean;
+	/** Page interne (admin) : ni bulle de contact, ni mesure d'audience. */
+	internal?: boolean;
 	jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
 
@@ -20,11 +21,11 @@ const {
 	description,
 	image = '/logo-christophe-immobilier.png',
 	noIndex = true,
-	showContactWidget = true,
+	internal = false,
 	jsonLd,
 } = Astro.props;
 
-const POSTHOG_KEY = import.meta.env.PUBLIC_POSTHOG_KEY;
+const POSTHOG_KEY = internal ? undefined : import.meta.env.PUBLIC_POSTHOG_KEY;
 const POSTHOG_HOST = 'https://eu.i.posthog.com';
 
 const brand = 'Christophe Immobilier';
@@ -73,7 +74,7 @@ const ldPayload =
 	</head>
 	<body>
 		<slot />
-		{showContactWidget && <ContactChatWidget />}
+		{!internal && <ContactChatWidget />}
 		<script>
 			import { initScrollReveal } from '../scripts/scroll-reveal';
 			initScrollReveal();
