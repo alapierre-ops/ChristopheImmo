@@ -1,5 +1,11 @@
 import { readdir } from 'fs/promises';
 import { join } from 'path';
+import {
+	applyImageOrder,
+	compareImageFilenames,
+	filterImageFilenames,
+	toImagePaths,
+} from './property-images';
 
 interface Property {
 	id: string;
@@ -14,6 +20,8 @@ interface Property {
 	longDescription?: string;
 	images?: string[];
 	imagesFolder?: string;
+	/** Filenames in display order (within `imagesFolder`). */
+	imageOrder?: string[];
 	features: string[];
 	priceNote?: string;
 	leaseType?: string;
@@ -21,6 +29,7 @@ interface Property {
 	floor?: string;
 	additionalCharges?: {
 		edf?: string;
+		gdf?: string;
 		internet?: string;
 		deposit?: string;
 	};
@@ -59,27 +68,22 @@ function normalizeLongDescription(
 }
 
 /** Natural numeric order: indus2 before indus10, not between indus19 and indus20. */
-export function compareImageFilenames(a: string, b: string): number {
-	return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-}
+export { compareImageFilenames } from './property-images';
 
 /**
- * Loads images from a folder in the public directory
- * Returns an array of image paths in natural numeric order
+ * Loads images from a folder in the public directory.
+ * Uses `imageOrder` when provided, otherwise natural filename sort.
  */
-async function loadImagesFromFolder(folderName: string): Promise<string[]> {
+export async function loadImagesFromFolder(
+	folderName: string,
+	imageOrder?: string[]
+): Promise<string[]> {
 	try {
 		const imagesDir = join(process.cwd(), 'public', 'images', folderName);
 		const files = await readdir(imagesDir);
-		
-		// Filter for common image extensions and sort
-		const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.JPG', '.JPEG', '.PNG', '.GIF', '.WEBP'];
-		const imageFiles = files
-			.filter(file => imageExtensions.some(ext => file.toLowerCase().endsWith(ext.toLowerCase())))
-			.sort(compareImageFilenames);
-		
-		// Return paths relative to public directory
-		return imageFiles.map(file => `/images/${folderName}/${file}`);
+		const imageFiles = filterImageFilenames(files);
+		const ordered = applyImageOrder(imageFiles, imageOrder);
+		return toImagePaths(folderName, ordered);
 	} catch (error) {
 		console.warn(`Could not load images from folder ${folderName}:`, error);
 		return [];
@@ -97,7 +101,7 @@ export async function processProperties(properties: PropertyJson[]): Promise<Pro
 			const longDescription = normalizeLongDescription(property.longDescription);
 			const base = { ...property, longDescription };
 			if (property.imagesFolder) {
-				const images = await loadImagesFromFolder(property.imagesFolder);
+				const images = await loadImagesFromFolder(property.imagesFolder, property.imageOrder);
 				return {
 					...base,
 					images,

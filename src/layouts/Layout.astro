@@ -9,7 +9,9 @@ interface Props {
 	description: string;
 	/** Path (from site root) or absolute URL for og:image */
 	image?: string;
+	/** Le site n'est pas référencé, à la demande du propriétaire : `noindex` partout par défaut. */
 	noIndex?: boolean;
+	showContactWidget?: boolean;
 	jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
 
@@ -18,6 +20,7 @@ const {
 	description,
 	image = '/logo-christophe-immobilier.png',
 	noIndex = true,
+	showContactWidget = true,
 	jsonLd,
 } = Astro.props;
 
@@ -70,7 +73,7 @@ const ldPayload =
 	</head>
 	<body>
 		<slot />
-		<ContactChatWidget />
+		{showContactWidget && <ContactChatWidget />}
 		<script>
 			import { initScrollReveal } from '../scripts/scroll-reveal';
 			initScrollReveal();
