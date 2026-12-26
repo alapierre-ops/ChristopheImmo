@@ -3,6 +3,7 @@ import Layout from '../../layouts/Layout.astro';
 import PropertyMap from '../../components/PropertyMap.astro';
 import propertiesData from '../../data/properties.json';
 import { processProperties, type Property } from '../../utils/properties';
+import { resizedImage, responsiveImage } from '../../utils/responsive-image';
 import { absoluteUrl, truncateMetaDescription } from '../../utils/seo';
 import '../../styles/property-detail.css';
 import 'swiper/css';
@@ -30,7 +31,14 @@ if (!property) {
 const propDescription = truncateMetaDescription(
 	property.shortDescription || property.description || `${property.title} — location à Avignon.`
 );
-const ogImagePath = property.images?.[0] ?? '/logo-christophe-immobilier.png';
+const ogImagePath = property.images?.[0]
+	? resizedImage(property.images[0], 1200, 'jpg')
+	: '/logo-christophe-immobilier.png';
+const galleryImages = (property.images ?? []).map((src) => ({
+	main: responsiveImage(src, [800, 480, 1200, 1600]),
+	// Une seule taille : avec un srcset, les originaux plus petits s'afficheraient réduits en plein écran
+	full: resizedImage(src, 1600),
+}));
 const listingPrice = Number(property.price);
 
 const jsonLdProperty =
@@ -146,7 +154,9 @@ const jsonLdProperty =
 					<div class="gallery-main">
 						<div class="main-image-container" id="main-image-container">
 							<img 
-								src={property.images[0]} 
+								{...galleryImages[0].main}
+								sizes="(max-width: 968px) 100vw, 800px"
+								fetchpriority="high"
 								alt={`${property.title} - Image principale`}
 								class="main-image"
 								id="main-image"
@@ -186,7 +196,7 @@ const jsonLdProperty =
 										class={`gallery-thumb ${index === 3 && property.images.length > 5 ? 'has-more' : ''}`}
 										data-image-index={index + 1}
 									>
-										<img src={image} alt={`${property.title} - Image ${index + 2}`} />
+										<img {...responsiveImage(image, [400, 800])} sizes="200px" alt={`${property.title} - Image ${index + 2}`} loading="lazy" decoding="async" />
 										{index === 3 && property.images.length > 5 && (
 											<div class="more-images-overlay">
 												+{property.images.length - 5}
@@ -204,7 +214,7 @@ const jsonLdProperty =
 									class={`thumbnail-item ${index === 0 ? 'active' : ''}`}
 									data-image-index={index}
 								>
-									<img src={image} alt={`${property.title} - Miniature ${index + 1}`} />
+									<img src={resizedImage(image, 256)} alt={`${property.title} - Miniature ${index + 1}`} loading="lazy" decoding="async" />
 								</div>
 							))}
 						</div>
@@ -213,7 +223,7 @@ const jsonLdProperty =
 			)}
 
 			<div class="property-content-grid reveal-stagger">
-				<div class="property-main reveal-stagger-item" style="--stagger: 0">
+				<div class="property-main reveal-stagger-item">
 					<section class="property-section">
 						<h2>Description</h2>
 						<div class="property-description-text">
@@ -263,7 +273,7 @@ const jsonLdProperty =
 					)}
 				</div>
 
-				<aside class="property-sidebar reveal-stagger-item" style="--stagger: 1">
+				<aside class="property-sidebar reveal-stagger-item">
 					<div class="info-card">
 						<h3>Informations</h3>
 						<div class="info-item">
@@ -454,7 +464,7 @@ const jsonLdProperty =
 	</main>
 </Layout>
 
-<script define:vars={{ propertyId: property.id, propertyTitle: property.title, propertyImages: property.images }}>
+<script define:vars={{ propertyId: property.id, propertyTitle: property.title, propertyImages: galleryImages }}>
 	// Inline PostHog tracking functions
 	function trackEvent(eventName, properties) {
 		if (typeof window === 'undefined') return;
@@ -526,7 +536,7 @@ const jsonLdProperty =
 					</svg>
 				</button>
 				<div class="fullscreen-content">
-					<img class="fullscreen-img" src="" alt="" />
+					<img class="fullscreen-img" alt="" />
 					<div class="fullscreen-counter">
 						<span class="fullscreen-current">1</span> / <span class="fullscreen-total">${imageList.length}</span>
 					</div>
@@ -617,7 +627,7 @@ const jsonLdProperty =
 			if (!fullscreenImage || !fullscreenCounter || !imageList || imageList.length === 0) return;
 			
 			fullscreenIndex = index;
-			fullscreenImage.src = imageList[index];
+			fullscreenImage.src = imageList[index].full;
 			fullscreenImage.alt = `${propertyTitle} - Image ${index + 1}`;
 			fullscreenCounter.textContent = String(index + 1);
 			
@@ -650,7 +660,8 @@ const jsonLdProperty =
 			if (!mainImage || !imageList || imageList.length === 0) return;
 			
 			currentImageIndex = index;
-			mainImage.src = imageList[index];
+			mainImage.srcset = imageList[index].main.srcset ?? '';
+			mainImage.src = imageList[index].main.src;
 			
 			if (currentImageIndexEl) {
 				currentImageIndexEl.textContent = String(index + 1);

@@ -5,6 +5,7 @@ import IntroSection from '../components/IntroSection.astro';
 import InfoSection from '../components/InfoSection.astro';
 import VisitsSection from '../components/VisitsSection.astro';
 import { processProperties, type Property } from '../utils/properties';
+import { responsiveImage } from '../utils/responsive-image';
 import { truncateMetaDescription } from '../utils/seo';
 import '../styles/index.css';
 
@@ -79,7 +80,7 @@ const jsonLd = Astro.site
 				</div>
 
 				<div class="properties-grid reveal-stagger">
-					{properties.map((property, index) => {
+					{properties.map((property) => {
 						const isUnavailable = property.available === false;
 
 						return (
@@ -88,7 +89,6 @@ const jsonLd = Astro.site
 										'property-card reveal-stagger-item',
 										{ 'property-card--unavailable': isUnavailable },
 									]}
-									style={`--stagger: ${index}`}
 									data-property-id={property.id}
 									data-property-title={property.title}
 								>
@@ -107,7 +107,8 @@ const jsonLd = Astro.site
 								{property.images && property.images.length > 0 ? (
 									<>
 										<img
-											src={property.images[0]}
+											{...responsiveImage(property.images[0], [640, 400, 960, 1280])}
+											sizes="(max-width: 768px) 100vw, 400px"
 											alt={property.title}
 											loading="lazy"
 											decoding="async"

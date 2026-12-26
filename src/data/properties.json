@@ -354,7 +354,7 @@
     "id": "6",
     "title": "Logis de Cabassole - T3 IM - 2 étudiant(e)s / place des Carmes",
     "address": "Avignon intra-muros, proche du Conservatoire de musique, de la place des Carmes, de l'école Jacques Lecoq et de l'Université Hannah Arendt",
-    "price": 850,
+    "price": 860,
     "surface": 60,
     "rooms": 3,
     "shortDescription": "Joli T3 intra-muros de charme climatisé tri-split proche de l'Université. Colocation souhaitée avec bail individuel étudiant séparé pour 2 étudiant(e)s/alternant(e)s.",
@@ -371,7 +371,7 @@
       "1 WC séparé discret.",
       "Eau et connexion WiFi Orange inclus.",
       "Climatisation réversible dans chaque pièce + double vitrage partout.",
-      "397 € + 33 € par chambre de charges détaillées comme suit : eau (10 €), taxes ordures ménagères (8 €) et WiFi (15 €) soit 425 € mensuel.",
+      "397 € + 33 € par chambre de charges détaillées comme suit : eau (10 €), taxes ordures ménagères (8 €) et WiFi (15 €) soit 430 € mensuel.",
       "EDF à votre charge ou sur forfait mensuel régularisable de 40 €"
     ],
     "imagesFolder": "Carmes",
@@ -392,7 +392,7 @@
     "leasePeriod": "01/08/26 - 30/06/27",
     "floor": "2ème étage",
     "isColocation": true,
-    "colocationPrice": "425",
+    "colocationPrice": "430",
     "colocationDetails": "Pour 2 étudiant(e)s/alternant(e)s (éligible APL)",
     "additionalCharges": {
       "edf": "40 €/mois (forfait régularisable) ou à votre charge"
