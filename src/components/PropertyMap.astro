@@ -17,15 +17,15 @@ const mapId = `property-map-${propertyId}`;
 ---
 
 <section id="localisation" class="property-map-section reveal" aria-labelledby={`${mapId}-heading`}>
-	<h2 id={`${mapId}-heading`} class="property-map-heading">Localisation approximative</h2>
+	<h2 id={`${mapId}-heading`} class="property-map-heading">Où se trouve le logement ?</h2>
 	<p class="property-map-note">
-		Zone indicative — l’adresse exacte n’est pas affichée sur la carte.
+		Le logement se trouve dans le cercle bleu. Par discrétion, son adresse précise n’est pas indiquée ici.
 	</p>
 	<div
 		id={mapId}
 		class="property-map-root"
 		role="img"
-		aria-label={`Zone approximative autour de ${title}`}
+		aria-label={`Carte du quartier : le logement « ${title} » se trouve dans le cercle bleu`}
 		data-lat={lat}
 		data-lng={lng}
 		data-title={title}

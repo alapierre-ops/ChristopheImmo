@@ -44,7 +44,7 @@ export function initPropertyMap(el: HTMLElement): void {
 	const popupHtml = `
 		<div class="property-map-popup">
 			<strong>${escapeHtml(title)}</strong>
-			<p class="property-map-popup-note">Zone indicative — l’emplacement exact n’est pas affiché.</p>
+			<p class="property-map-popup-note">Le logement se trouve dans ce cercle.</p>
 		</div>`;
 	circle.bindPopup(popupHtml);
 
