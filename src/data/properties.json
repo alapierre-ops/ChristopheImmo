@@ -150,15 +150,15 @@
     "price": 540,
     "surface": 23,
     "rooms": 2,
-    "shortDescription": "Appartement de charme totalement refait à neuf climatisé au cœur du quartier historique d'Avignon. Bail étudiant ou bail mobilité du 01/08/26 au 30/06/27.",
+    "shortDescription": "Appartement de charme climatisé au cœur du quartier historique d'Avignon. Bail étudiant ou bail mobilité du 01/08/27 au 30/06/28.",
     "longDescription": [
-      "Appartement de charme totalement refait à neuf climatisé composé d'un coin salon/séjour, cuisine ouverte, une chambre, une salle d'eau et des toilettes séparées au cœur du quartier historique d'Avignon le plus recherché (à 300 mètres seulement du Palais des Papes).",
-      "Bail étudiant ou bail mobilité disponible exclusivement à partir du 1er Août 2026 jusqu'au 30 Juin 2027.",
+      "Appartement de charme climatisé composé d'un coin salon/séjour, cuisine ouverte, une chambre, une salle d'eau et des toilettes séparées au cœur du quartier historique d'Avignon le plus recherché (à 300 mètres seulement du Palais des Papes).",
+      "Bail étudiant ou bail mobilité disponible exclusivement à partir du 1er Août 2027 jusqu'au 30 Juin 2028.",
       "La chambre dispose d'un lit confortable en 140 x 190 cm et d'un meuble de rangement à tiroirs.",
       "La cuisine est équipée des éléments suivants :\nHotte aspirante\nFour à pyrolyse\nPlaque de cuisson vitrocéramique\nRéfrigérateur / congélateur\nMicro-ondes\nCafetière électrique\nGrille pain et bouilloire\nVaisselle et ustensiles de cuisine",
-      "Sont également mis à disposition :\nLave-linge\nCanapé 2 places\nTable et 4 chaises\nTV Led 80 cm\nDressing\nInterphone\nRadiateur électrique\nClimatisation réversible",
-      "Les fenêtres du séjour et de la salle d'eau sont en double vitrage isolant et donnent au 3 ième et dernier étage sur la cour intérieure = CALME ASSURÉ !",
-      "Eau, TEOM et WiFi illimité inclus.",
+      "Sont également mis à disposition :\nClimatisation\nLave-linge\nCanapé 2 places\nTable et 4 chaises\nTV Led 80 cm\nDressing\nInterphone",
+      "Les fenêtres du séjour et de la salle d'eau en double vitrage isolant permettent une vue lumineuse au 3ème et dernier étage sur la cour intérieure = CALME ASSURÉ !",
+      "Eau, TEOM et WiFi inclus.",
       "EDF à votre charge ou sur forfait mensuel régularisable de 60 €",
       "Caution : 540 €",
       "Parking Relais des Italiens (gratuit avec navette) ou des Halles (payant) à proximité."
@@ -173,15 +173,16 @@
       "TV Led 80 cm",
       "Lave-linge",
       "3ème étage",
-      "WiFi illimité inclus"
+      "WiFi inclus"
     ],
-    "priceNote": "Eau, TEOM et WiFi illimité inclus",
+    "priceNote": "Eau, TEOM et WiFi inclus",
     "leaseType": "Bail étudiant ou bail mobilité",
-    "leasePeriod": "01/08/26 - 30/06/27",
+    "leasePeriod": "01/08/27 - 30/06/28",
     "floor": "3ème étage",
     "additionalCharges": {
       "edf": "À votre charge ou sur forfait mensuel régularisable de 60 €",
-      "deposit": "540 €"
+      "deposit": "540 €",
+      "internet": "Inclus"
     },
     "parking": "Parking Relais des Italiens (gratuit avec navette) ou des Halles (payant) à proximité",
     "coordinates": {
