@@ -2,38 +2,38 @@
   {
     "id": "7",
     "title": "Studio cosy - Les 2 Perroquets - intra-muros",
-    "address": "Avignon intra-muros, à deux pas du Palais des Papes, à 500 m des commerces et théâtres",
+    "address": "Avignon intra-muros, à 2 pas du Palais des Papes, à 500 mètres des commerces et théâtres",
     "price": 510,
     "surface": 26,
     "rooms": 1,
-    "shortDescription": "Studio de 26 m² tout juste rénové, baigné d'une atmosphère exotique au cœur de l'intra-muros. Un cocon d'inspiration à l'abri de l'agitation.",
+    "shortDescription": "Studio de 26 m² tout juste rénové, baigné d'une atmosphère exotique au cœur de l'intra-muros. Un cocon d'inspiration à l'abri de l'agitation de l'intra-muros d'Avignon.",
     "longDescription": [
-      "À deux pas du Palais des Papes, au cœur de l'intra-muros, Les 2 Perroquets veillent…",
-      "Dans ce studio de 26 m² baigné d'une atmosphère exotique, deux perroquets se font face — comme deux artistes en dialogue.",
-      "Ici, on répète à voix basse, on relit son texte au petit matin, on laisse retomber l'adrénaline après les applaudissements.",
-      "À 500 m de nombreux commerces et théâtres, mais à l'abri de l'agitation, ce véritable cocon est un refuge d'inspiration.",
+      "À 2 pas du Palais des Papes, au cœur de l'intra-muros, Les 2 Perroquets veillent…",
+      "Dans ce studio de 26 m² baigné d'une atmosphère exotique, deux perroquets se font face — comme deux artistes en dialogue —",
+      "Ici, on répète à voix basse, on relit son texte au petit matin, on laisse retomber l'adrénaline après les applaudissements...",
+      "À 500 mètres de nombreux commerces et théâtres, mais à l'abri de l'agitation, ce véritable cocon est un refuge d'inspiration.",
       "Un lieu pour créer, étudier, se reposer... à l'infini !!!",
       "Tout juste rénové avec soin pour une escapade pleine de charme, celui-ci vous propose :",
-      "- Vue agréable et lumineuse au 3ème et dernier étage donnant sur une petite rue calme.\n- Entrée avec comptoir et tabourets dominant l'espace détente.\n- Séjour avec canapé BZ convertible en lit confortable (140 x 190 cm) + fauteuil convertible.\n- Cuisine équipée avec réfrigérateur, plaques de cuisson et micro-ondes.\n- Bureau, lave-linge et table de séjour avec 2 chaises.\n- Salle d'eau avec coin toilettes associé.\n- 1 grand placard de rangement avec penderie et commode à disposition."
+      "- Vue agréable et lumineuse au 3ème et dernier étage donnant sur une ruelle calme.\n- Entrée avec comptoir et tabourets dominant l'espace détente.\n- Séjour avec canapé BZ convertible en lit confortable (140 x 190 cm) + 1 fauteuil convertible.\n- Cuisine équipée neuve avec réfrigérateur, plaques de cuisson et micro-ondes.\n- Bureau, lave-linge et table de séjour avec 2 chaises.\n- Salle d'eau avec coin toilettes associé.\n- 1 grand placard de rangement avec penderie et commode à disposition."
     ],
     "imagesFolder": "Walson",
     "features": [
+      "Climatisation",
       "Lave-linge",
       "Double vitrage",
       "Cuisine équipée",
       "Interphone",
       "Bureau",
-      "Canapé BZ convertible 140 x 190 cm",
-      "Vue sur rue calme",
-      "1 grand placard avec penderie",
-      "Salle d'eau avec toilettes"
+      "Canapé BZ convertible",
+      "Vue sur ruelle calme",
+      "Eau incluse"
     ],
     "priceNote": "Eau et TEOM inclus",
     "leaseType": "Bail étudiant ou bail mobilité",
-    "leasePeriod": "01/08/26 - 30/06/27",
+    "leasePeriod": "01/08/27 - 30/06/28",
     "floor": "3ème étage",
     "additionalCharges": {
-      "deposit": "1050 €"
+      "deposit": "1100 €"
     },
     "parking": "Parking Relais des Italiens (gratuit avec navette) ou des Halles (payant) à proximité",
     "coordinates": {
