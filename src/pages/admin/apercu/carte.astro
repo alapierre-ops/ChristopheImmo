@@ -1,0 +1,22 @@
+---
+import PreviewLinks from '../../../components/PreviewLinks.astro';
+import PropertyCard from '../../../components/PropertyCard.astro';
+import Layout from '../../../layouts/Layout.astro';
+import { readPreview } from '../../../utils/admin/preview';
+
+/** Carte de l'accueil pour une annonce non enregistrée. */
+export const prerender = false;
+
+const property = await readPreview(Astro);
+if (property instanceof Response) return property;
+---
+
+<Layout title={property.title} description="Aperçu" internal>
+	<main class="container">
+		<div class="properties-grid">
+			<PropertyCard property={property} />
+		</div>
+	</main>
+</Layout>
+
+<PreviewLinks />

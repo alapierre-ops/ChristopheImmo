@@ -6,6 +6,7 @@ import {
 	filterImageFilenames,
 	toImagePaths,
 } from './property-images';
+import { toDisplayProperty } from './property-display';
 
 interface Property {
 	id: string;
@@ -56,17 +57,6 @@ export type PropertyJson = Omit<Property, 'longDescription'> & {
 	longDescription?: string | string[];
 };
 
-function normalizeLongDescription(
-	desc: string | string[] | undefined
-): string | undefined {
-	if (desc === undefined) return undefined;
-	if (typeof desc === 'string') return desc;
-	return desc
-		.map((p) => p.trim())
-		.filter(Boolean)
-		.join('\n\n');
-}
-
 /** Natural numeric order: indus2 before indus10, not between indus19 and indus20. */
 export { compareImageFilenames } from './property-images';
 
@@ -98,19 +88,10 @@ export async function loadImagesFromFolder(
 export async function processProperties(properties: PropertyJson[]): Promise<Property[]> {
 	const processed = await Promise.all(
 		properties.map(async (property) => {
-			const longDescription = normalizeLongDescription(property.longDescription);
-			const base = { ...property, longDescription };
-			if (property.imagesFolder) {
-				const images = await loadImagesFromFolder(property.imagesFolder, property.imageOrder);
-				return {
-					...base,
-					images,
-				};
-			}
-			return {
-				...base,
-				images: property.images || [],
-			};
+			const images = property.imagesFolder
+				? await loadImagesFromFolder(property.imagesFolder, property.imageOrder)
+				: (property.images ?? []);
+			return toDisplayProperty(property, images);
 		})
 	);
 

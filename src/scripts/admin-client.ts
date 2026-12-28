@@ -1,6 +1,11 @@
 import type { PropertyJson } from '../utils/properties';
+import { findInconsistencies } from '../utils/property-consistency';
+import { applyEdits, revertChanges, type PropertyEdits } from '../utils/property-edits';
+import { assign, getFieldText, isFieldName, setFieldText } from '../utils/property-fields';
 import { applyImageOrder, toImagePaths } from '../utils/property-images';
 import { findPropertyProblem } from '../utils/property-validation';
+import { createAssistant, type AssistantResult, type ChatMessage } from './admin-assistant';
+import { element } from './admin-dom';
 import { preparePhoto } from './admin-image';
 import { createZoneMap, DEFAULT_RADIUS } from './admin-map';
 
@@ -20,6 +25,10 @@ const resetBtn = $<HTMLButtonElement>('reset-btn');
 const uploadInput = $<HTMLInputElement>('image-upload');
 const radiusInput = $<HTMLInputElement>('radius');
 const gallery = $('image-gallery');
+const previewBtn = $<HTMLButtonElement>('preview-btn');
+const previewDialog = $<HTMLDialogElement>('preview-dialog');
+const previewFrame = $<HTMLIFrameElement>('preview-frame');
+const warningsDialog = $<HTMLDialogElement>('warnings-dialog');
 const useImageCdn = $('admin').dataset.imageCdn === 'true';
 
 /** Dernière version enregistrée ; `null` tant que rien n'est chargé. */
@@ -44,19 +53,22 @@ const selected = () => properties.find((p) => p.id === selectedId);
 
 class SessionExpired extends Error {}
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-	const res = await fetch(`/api/admin/${path}`, init).catch(() => {
+async function request(url: string, init?: RequestInit): Promise<Response> {
+	const res = await fetch(url, init).catch(() => {
 		throw new Error('Connexion impossible. Vérifiez votre accès à Internet.');
 	});
+	if (res.ok) return res;
 	const data = await res.json().catch(() => ({}));
-	if (res.ok) return data as T;
 	const message = data.error ?? `Erreur du serveur (${res.status}).`;
-	if (res.status === 401 && path !== 'login') {
+	if (res.status === 401 && !url.endsWith('/login')) {
 		showLogin('Session expirée : reconnectez-vous, vos modifications sont conservées.');
 		throw new SessionExpired(message);
 	}
 	throw new Error(message);
 }
+
+const api = <T>(path: string, init?: RequestInit): Promise<T> =>
+	request(`/api/admin/${path}`, init).then((res) => res.json());
 
 const sendJson = (method: string, body: unknown): RequestInit => ({
 	method,
@@ -66,12 +78,20 @@ const sendJson = (method: string, body: unknown): RequestInit => ({
 
 // --- État ---
 
+/** Texte de comparaison qui ignore l'ordre des champs : un champ vidé puis rétabli se retrouve à la fin. */
+const contentOf = (value: unknown) =>
+	JSON.stringify(value, (_key, item) =>
+		item && typeof item === 'object' && !Array.isArray(item)
+			? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
+			: item
+	);
+
 function isDirty(): boolean {
 	return (
 		saved !== null &&
 		(newPhotos.size > 0 ||
 			deletedPhotos.size > 0 ||
-			JSON.stringify(properties) !== JSON.stringify(saved.properties))
+			contentOf(properties) !== contentOf(saved.properties))
 	);
 }
 
@@ -81,12 +101,6 @@ function useSnapshot(snapshot: Snapshot) {
 	newPhotos.clear();
 	deletedPhotos.clear();
 	if (!selected()) selectedId = properties[0]?.id ?? null;
-}
-
-/** Donne une valeur à un champ, ou retire le champ s'il est vide. */
-function assign(target: Record<string, unknown>, key: string, value: unknown) {
-	if (value === undefined || value === '') delete target[key];
-	else target[key] = value;
 }
 
 function photosOf(property: PropertyJson): string[] {
@@ -137,18 +151,15 @@ function button(label: string, title: string, onClick: () => void, disabled = fa
 	return el;
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = '') {
-	const el = document.createElement(tag);
-	el.className = className;
-	el.textContent = text;
-	return el;
-}
+const UNSAVED = 'Modifications non enregistrées.';
 
 function refreshSaveBar() {
 	const dirty = isDirty();
 	saveBtn.disabled = busy || !dirty;
 	resetBtn.disabled = busy || !dirty;
-	if (dirty && !busy) setSaveStatus('Modifications non enregistrées.');
+	previewBtn.disabled = busy || !selected();
+	if (dirty && !busy) setSaveStatus(UNSAVED);
+	else if (!dirty && $('admin-status').textContent === UNSAVED) setSaveStatus('');
 }
 
 function renderList() {
@@ -171,6 +182,9 @@ function renderList() {
 					available ? 'Disponible' : 'Indisponible'
 				)
 			);
+			if (findInconsistencies(property).length) {
+				open.append(element('span', 'admin-badge admin-badge--warning', 'À vérifier'));
+			}
 			open.addEventListener('click', () => select(property.id));
 
 			const moves = element('div', 'admin-property-item__moves');
@@ -264,6 +278,10 @@ function renderEditorHead(property: PropertyJson) {
 	link.classList.toggle('admin-hidden', !online);
 	link.href = `/bien/${property.id}`;
 	$('colocation-fields').classList.toggle('admin-hidden', !property.isColocation);
+
+	const warnings = findInconsistencies(property);
+	$('property-warnings').classList.toggle('admin-hidden', !warnings.length);
+	$('property-warnings-list').replaceChildren(...warnings.map((text) => element('li', '', text)));
 }
 
 function renderMap(recenter: boolean) {
@@ -272,18 +290,6 @@ function renderMap(recenter: boolean) {
 	map.show(zone, recenter);
 	radiusInput.disabled = !zone;
 	$<HTMLButtonElement>('remove-map-btn').disabled = !zone;
-}
-
-function fieldValue(property: PropertyJson, name: string): unknown {
-	if (name === 'available') return property.available !== false;
-	if (name === 'features') return property.features.join('\n');
-	if (name === 'longDescription') {
-		const text = property.longDescription;
-		return Array.isArray(text) ? text.join('\n\n') : text;
-	}
-	const [key, charge] = name.split('.');
-	const value = (property as Record<string, any>)[key];
-	return charge ? value?.[charge] : value;
 }
 
 function fields() {
@@ -302,9 +308,10 @@ function render() {
 	if (!property) return;
 
 	for (const field of fields()) {
-		const value = fieldValue(property, field.name);
-		if (field instanceof HTMLInputElement && field.type === 'checkbox') field.checked = Boolean(value);
-		else field.value = value === undefined || value === null ? '' : String(value);
+		if (!isFieldName(field.name)) continue;
+		const text = getFieldText(property, field.name);
+		if (field instanceof HTMLInputElement && field.type === 'checkbox') field.checked = text === 'oui';
+		else field.value = text;
 	}
 	radiusInput.value = property.coordinates
 		? String(property.coordinates.radiusMeters ?? DEFAULT_RADIUS)
@@ -315,6 +322,7 @@ function render() {
 }
 
 function select(id: string) {
+	previewRequest++;
 	selectedId = id;
 	setPhotoStatus('');
 	render();
@@ -324,29 +332,11 @@ function select(id: string) {
 
 // --- Modifications ---
 
-/** Ne touche que le champ modifié : le reste de l'annonce garde exactement sa forme d'origine. */
 function updateField(field: HTMLInputElement | HTMLTextAreaElement) {
 	const property = selected();
-	if (!property) return;
-	const target = property as unknown as Record<string, any>;
-	const { name } = field;
-	const text = field.value.trim();
-	const [key, charge] = name.split('.');
-
-	if (name === 'available') assign(target, name, (field as HTMLInputElement).checked ? undefined : false);
-	else if (name === 'isColocation') {
-		assign(target, name, (field as HTMLInputElement).checked || undefined);
-	} else if (name === 'features') {
-		property.features = text.split('\n').map((line) => line.trim()).filter(Boolean);
-	} else if (name === 'longDescription') {
-		property.longDescription = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-	} else if (charge) {
-		const charges = { ...target[key] };
-		assign(charges, charge, text);
-		assign(target, key, Object.keys(charges).length ? charges : undefined);
-	} else if (field.type === 'number') target[name] = Number(text);
-	else if (name === 'title' || name === 'address') target[name] = text;
-	else assign(target, name, text);
+	if (!property || !isFieldName(field.name)) return;
+	const isCheckbox = field instanceof HTMLInputElement && field.type === 'checkbox';
+	setFieldText(property, field.name, isCheckbox ? (field.checked ? 'oui' : 'non') : field.value);
 
 	renderEditorHead(property);
 	renderList();
@@ -459,6 +449,83 @@ function placeZone(lat: number, lng: number) {
 	refreshSaveBar();
 }
 
+// --- Aperçu ---
+
+type PreviewView = 'fiche' | 'carte';
+/** Change à chaque demande et à la fermeture : une réponse arrivée trop tard est ignorée. */
+let previewRequest = 0;
+
+async function showPreview(view: PreviewView) {
+	const property = selected();
+	if (!property || busy) return;
+	const current = ++previewRequest;
+	for (const tab of previewDialog.querySelectorAll<HTMLButtonElement>('[data-view]')) {
+		tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
+	}
+	const folder = property.imagesFolder ?? '';
+	const images = photosOf(property).map(
+		(filename) => previews.get(photoKey(folder, filename)) ?? toImagePaths(folder, [filename])[0]
+	);
+	previewBtn.disabled = true;
+	try {
+		const res = await request(`/admin/apercu/${view}`, sendJson('POST', { property, images }));
+		const html = await res.text();
+		if (current !== previewRequest) return;
+		previewFrame.srcdoc = html;
+		if (!previewDialog.open) previewDialog.showModal();
+	} catch (error) {
+		if (current !== previewRequest) return;
+		previewDialog.close();
+		showError(error);
+	} finally {
+		previewBtn.disabled = busy;
+	}
+}
+
+// --- Assistant ---
+
+async function askAssistant(text: string, history: ChatMessage[]): Promise<AssistantResult | null> {
+	if (busy) throw new Error('Un enregistrement est en cours. Réessayez dans un instant.');
+	setBusy(true);
+	try {
+		const { reply, edits } = await api<{ reply: string; edits: PropertyEdits }>(
+			'assistant',
+			sendJson('POST', { request: text, history, properties, selectedId })
+		);
+		const result = applyEdits(properties, edits);
+		if (result.problem) {
+			return { reply: `Je n'ai rien modifié. ${result.problem}`, changes: [], notes: [] };
+		}
+		properties = result.properties;
+		const ids = new Set(result.changes.map(({ id }) => id));
+		if (ids.size && !ids.has(selectedId ?? '')) selectedId = [...ids][0];
+		const warnings = properties
+			.filter(({ id }) => ids.has(id))
+			.flatMap((p) => findInconsistencies(p).map((warning) => `À vérifier, ${p.title} : ${warning}`));
+		return { reply, changes: result.changes, notes: [...result.missed, ...warnings] };
+	} catch (error) {
+		if (error instanceof SessionExpired) return null;
+		throw error;
+	} finally {
+		setBusy(false);
+		render();
+	}
+}
+
+const assistant = createAssistant({
+	ask: askAssistant,
+	undo(changes) {
+		// Pendant un enregistrement, le brouillon va être remplacé : l'annulation serait perdue.
+		if (busy) return null;
+		const reverted = revertChanges(properties, changes);
+		render();
+		return reverted;
+	},
+	open: (id) => {
+		if (!busy && properties.some((p) => p.id === id)) select(id);
+	},
+});
+
 // --- Enregistrement et session ---
 
 function setBusy(value: boolean) {
@@ -470,7 +537,36 @@ function setBusy(value: boolean) {
 	refreshSaveBar();
 }
 
-async function save() {
+/** Contradictions dans les annonces modifiées. Les autres ne doivent pas gêner l'enregistrement. */
+function findNewWarnings() {
+	const before = new Map(saved?.properties.map((p) => [p.id, contentOf(p)]));
+	return properties
+		.filter((p) => contentOf(p) !== before.get(p.id))
+		.map((property) => ({ property, warnings: findInconsistencies(property) }))
+		.filter(({ warnings }) => warnings.length > 0);
+}
+
+function showWarnings(found: ReturnType<typeof findNewWarnings>) {
+	$('warnings-list').replaceChildren(
+		...found.flatMap(({ property, warnings }) => {
+			const list = element('ul', 'admin-dialog__list');
+			list.append(...warnings.map((text) => element('li', '', text)));
+			return [element('h3', '', property.title), list];
+		})
+	);
+	warningsDialog.returnValue = '';
+	warningsDialog.showModal();
+	warningsDialog.addEventListener(
+		'close',
+		() => {
+			if (warningsDialog.returnValue === 'save') void save(true);
+			else if (!found.some(({ property }) => property.id === selectedId)) select(found[0].property.id);
+		},
+		{ once: true }
+	);
+}
+
+async function save(ignoreWarnings = false) {
 	if (!saved || busy || !isDirty()) return;
 	const problem = findPropertyProblem(properties);
 	if (problem) {
@@ -478,6 +574,8 @@ async function save() {
 		setSaveStatus(problem.message, 'error');
 		return;
 	}
+	const warnings = ignoreWarnings ? [] : findNewWarnings();
+	if (warnings.length) return showWarnings(warnings);
 
 	setBusy(true);
 	setSaveStatus('Enregistrement…');
@@ -533,6 +631,10 @@ async function openApp() {
 	} catch (error) {
 		showError(error);
 	}
+	api<{ enabled: boolean }>('assistant').then(
+		({ enabled }) => assistant.show(enabled),
+		() => assistant.show(false)
+	);
 }
 
 $('login-form').addEventListener('submit', async (event) => {
@@ -591,7 +693,17 @@ uploadInput.addEventListener('change', async () => {
 });
 $('add-property-btn').addEventListener('click', addProperty);
 $('delete-property-btn').addEventListener('click', deleteProperty);
-saveBtn.addEventListener('click', save);
+saveBtn.addEventListener('click', () => save());
+previewBtn.addEventListener('click', () => showPreview('fiche'));
+$('preview-close').addEventListener('click', () => previewDialog.close());
+for (const tab of previewDialog.querySelectorAll<HTMLButtonElement>('[data-view]')) {
+	tab.addEventListener('click', () => showPreview(tab.dataset.view as PreviewView));
+}
+// Vide le cadre : la page affichée ne doit pas continuer à tourner derrière.
+previewDialog.addEventListener('close', () => {
+	previewRequest++;
+	previewFrame.removeAttribute('srcdoc');
+});
 resetBtn.addEventListener('click', reset);
 window.addEventListener('beforeunload', (event) => {
 	if (busy || isDirty()) event.preventDefault();

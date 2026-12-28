@@ -1,0 +1,10 @@
+<script is:inline>
+	// Dans l'aperçu de l'admin, aucun lien ne doit quitter la page.
+	document.addEventListener(
+		'click',
+		(event) => {
+			if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
+		},
+		true
+	);
+</script>

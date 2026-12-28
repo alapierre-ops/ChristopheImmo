@@ -1,0 +1,125 @@
+---
+import type { Property } from '../utils/properties';
+import { responsiveImage } from '../utils/responsive-image';
+import '../styles/index.css';
+
+/** Carte d'un bien sur l'accueil, partagée avec l'aperçu de l'admin. */
+interface Props {
+	property: Property;
+}
+
+const { property } = Astro.props;
+const isUnavailable = property.available === false;
+---
+
+<article
+	class:list={[
+		'property-card reveal-stagger-item',
+		{ 'property-card--unavailable': isUnavailable },
+	]}
+	data-property-id={property.id}
+	data-property-title={property.title}
+>
+	<a
+		href={`/bien/${property.id}`}
+		class="property-card__overlay"
+		aria-label={`Voir la fiche : ${property.title}`}
+	>
+		<span class="property-card__overlay-sr">Voir la fiche</span>
+	</a>
+	<div class="property-card__inner">
+	<div class:list={['property-badge', { 'property-badge--unavailable': isUnavailable }]}>
+		{isUnavailable ? 'Indisponible' : 'Disponible'}
+	</div>
+	<div class="property-image">
+		{property.images && property.images.length > 0 ? (
+			<>
+				<img
+					{...responsiveImage(property.images[0], [640, 400, 960, 1280])}
+					sizes="(max-width: 768px) 100vw, 400px"
+					alt={property.title}
+					loading="lazy"
+					decoding="async"
+				/>
+				{property.images.length > 1 && (
+					<div class="image-count">
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+							<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+							<circle cx="8.5" cy="8.5" r="1.5"/>
+							<polyline points="21 15 16 10 5 21"/>
+						</svg>
+						{property.images.length} photos
+					</div>
+				)}
+			</>
+		) : (
+			<div class="placeholder-image">Pas d'image</div>
+		)}
+	</div>
+	<div class="property-content">
+		<h3 class="property-title">{property.title}</h3>
+		<p class="property-address">
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+				<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+				<circle cx="12" cy="10" r="3"/>
+			</svg>
+			{property.address}
+		</p>
+		{property.coordinates && (
+			<a
+				href={`/bien/${property.id}#localisation`}
+				class="property-map-link"
+			>
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+					<circle cx="12" cy="10" r="3"/>
+				</svg>
+				Voir sur la carte
+			</a>
+		)}
+		<p class="property-description">{property.shortDescription}</p>
+		<div class="property-details">
+			<span class="detail-item">
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+					<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+					<line x1="9" y1="3" x2="9" y2="21"/>
+					<line x1="3" y1="9" x2="21" y2="9"/>
+				</svg>
+				{property.surface} m²
+			</span>
+			<span class="detail-item">
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+					<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+					<polyline points="9 22 9 12 15 12 15 22"/>
+				</svg>
+				{property.rooms} pièce{property.rooms > 1 ? 's' : ''}
+			</span>
+		</div>
+		{property.features && property.features.length > 0 && (
+			<div class="property-features">
+				{property.features
+					.slice(0, property.id === '7' || property.id === '1'|| property.id === '2' ? 5 : 4)
+					.map((feature) => (
+						<span class="feature-tag">{feature}</span>
+					))}
+			</div>
+		)}
+		<div class="property-price">
+			{property.isColocation ? (
+				<>
+					<span class="colocation-badge-small">Colocation</span>
+					<span class="price-main">{property.colocationPrice || property.price} €/mois</span>
+					<span class="price-per-person">par personne</span>
+				</>
+			) : (
+				<>
+					{property.price} €/mois
+				</>
+			)}
+			{property.priceNote && (
+				<span class="water-included">{property.priceNote}</span>
+			)}
+		</div>
+	</div>
+	</div>
+</article>

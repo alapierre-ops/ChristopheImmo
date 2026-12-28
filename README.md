@@ -48,6 +48,9 @@ Password-protected page to add, edit, reorder and delete listings, manage their 
 - **Locally**, saving writes straight to `src/data/properties.json` and `public/images/`. Nothing is pushed.
 - **In production**, each save is one commit on `main` through the GitHub API, and Netlify rebuilds the site (1–2 minutes). Run `git pull` before editing the data by hand.
 - Photos are resized in the browser (2400 px max, JPEG, metadata removed) before upload.
+- **Check on save**: when dates, rents or deposits disagree within a changed listing, a warning lists them. It never blocks the save. Rules: `src/utils/property-consistency.ts`.
+- **Preview**: shows the unsaved listing with the site's own components (`src/pages/admin/apercu/`).
+- **Assistant**: a chat that turns a request in French into edits of the unsaved draft, with a before/after and an undo. It never saves or publishes, and can't touch photos, the map or the order. One Claude API call per message (`src/utils/admin/assistant.ts`). Hidden when `ANTHROPIC_API_KEY` is not set.
 
 Environment variables (Netlify → Site configuration → Environment variables; locally in `.env`, see `.env.example`):
 
@@ -55,6 +58,7 @@ Environment variables (Netlify → Site configuration → Environment variables;
 | --- | --- |
 | `ADMIN_PASSWORD` | Admin password. At least 12 characters in production, or the admin stays closed. |
 | `GITHUB_TOKEN` | Production only. Fine-grained token limited to this repository, with **Contents: read and write**. |
+| `ANTHROPIC_API_KEY` | Optional, turns the assistant on. Each message is billed: set a monthly spend limit on the key's workspace in the Claude Console. |
 
 The listings can still be edited by hand in `src/data/properties.json`, with photos in `public/images/<imagesFolder>/`.
 

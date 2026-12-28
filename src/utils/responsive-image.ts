@@ -23,3 +23,12 @@ export function responsiveImage(
 		srcset: widths.map((w) => `${resizedImage(src, w)} ${w}w`).join(', '),
 	};
 }
+
+/** Tailles utilisées par la galerie de la fiche. */
+export function getGalleryImages({ images = [] }: { images?: string[] }) {
+	return images.map((src) => ({
+		main: responsiveImage(src, [800, 480, 1200, 1600]),
+		// Une seule taille : avec un srcset, les originaux plus petits s'afficheraient réduits en plein écran
+		full: resizedImage(src, 1600),
+	}));
+}

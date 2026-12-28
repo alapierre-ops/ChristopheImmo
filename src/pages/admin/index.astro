@@ -31,6 +31,18 @@ import '../../styles/admin.css';
 				</div>
 			</header>
 
+			<section id="assistant" class="admin-panel admin-assistant admin-hidden" aria-labelledby="assistant-title">
+				<h2 id="assistant-title">Que voulez-vous changer ?</h2>
+				<p class="admin-hint">Écrivez votre demande : l'assistant prépare les modifications et vous montre l'avant/après. Rien n'est en ligne tant que vous n'enregistrez pas.</p>
+				<div id="assistant-log" class="admin-assistant__log admin-hidden" role="log" aria-live="polite"></div>
+				<form id="assistant-form" class="admin-assistant__form">
+					<div class="admin-field">
+						<textarea id="assistant-input" rows="2" maxlength="4000" aria-labelledby="assistant-title" placeholder="Ex. Passe toutes les annonces à l'année 2028-2029"></textarea>
+					</div>
+					<button id="assistant-send" type="submit" class="admin-btn admin-btn--primary">Envoyer</button>
+				</form>
+			</section>
+
 			<div class="admin-layout">
 				<aside class="admin-panel admin-sidebar">
 					<h2>Biens (<span id="property-count">0</span>)</h2>
@@ -45,6 +57,11 @@ import '../../styles/admin.css';
 						<div class="admin-editor__head">
 							<h2 id="editor-title"></h2>
 							<a id="view-link" class="admin-link" target="_blank" rel="noopener">Voir la fiche en ligne ↗</a>
+						</div>
+
+						<div id="property-warnings" class="admin-warnings admin-hidden" role="status">
+							<strong>À vérifier dans cette annonce</strong>
+							<ul id="property-warnings-list"></ul>
 						</div>
 
 						<div class="admin-field admin-field--inline">
@@ -193,9 +210,33 @@ import '../../styles/admin.css';
 
 			<div class="admin-savebar">
 				<p id="admin-status" class="admin-savebar__status" role="status"></p>
+				<button id="preview-btn" type="button" class="admin-btn admin-btn--secondary" disabled>Aperçu</button>
 				<button id="reset-btn" type="button" class="admin-btn admin-btn--secondary" disabled>Annuler</button>
 				<button id="save-btn" type="button" class="admin-btn admin-btn--primary" disabled>Enregistrer</button>
 			</div>
+
+			<dialog id="warnings-dialog" class="admin-dialog" aria-labelledby="warnings-title">
+				<form method="dialog">
+					<h2 id="warnings-title">Des informations se contredisent</h2>
+					<div id="warnings-list"></div>
+					<div class="admin-dialog__actions">
+						<button value="save" class="admin-btn admin-btn--secondary">Enregistrer quand même</button>
+						<button value="fix" class="admin-btn admin-btn--primary" autofocus>Corriger</button>
+					</div>
+				</form>
+			</dialog>
+
+			<dialog id="preview-dialog" class="admin-dialog admin-dialog--preview" aria-label="Aperçu de l'annonce">
+				<div class="admin-preview__bar">
+					<div class="admin-preview__tabs">
+						<button type="button" class="admin-btn admin-btn--secondary" data-view="fiche">Fiche</button>
+						<button type="button" class="admin-btn admin-btn--secondary" data-view="carte">Page d'accueil</button>
+					</div>
+					<span class="admin-preview__note">Aperçu : pas encore en ligne</span>
+					<button id="preview-close" type="button" class="admin-btn admin-btn--primary">Fermer</button>
+				</div>
+				<iframe id="preview-frame" class="admin-preview__frame" title="Aperçu de l'annonce"></iframe>
+			</dialog>
 		</div>
 	</main>
 </Layout>

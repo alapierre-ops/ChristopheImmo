@@ -1,0 +1,20 @@
+---
+import PreviewLinks from '../../../components/PreviewLinks.astro';
+import PropertyDetail from '../../../components/PropertyDetail.astro';
+import PropertyDetailScript from '../../../components/PropertyDetailScript.astro';
+import Layout from '../../../layouts/Layout.astro';
+import { readPreview } from '../../../utils/admin/preview';
+
+/** Fiche d'une annonce non enregistrée. Séparée de `carte` : leurs styles ne vont pas ensemble. */
+export const prerender = false;
+
+const property = await readPreview(Astro);
+if (property instanceof Response) return property;
+---
+
+<Layout title={property.title} description="Aperçu" internal>
+	<PropertyDetail property={property} />
+</Layout>
+
+<PropertyDetailScript property={property} />
+<PreviewLinks />
